@@ -12,7 +12,7 @@ async function forgetMemory(service, input) {
   const latest = await service.read(selector);
   if (latest.revision !== entry.revision || latest.path !== entry.path) throw new Error('REVISION_CONFLICT');
   await service.workspace(input.workspacePath);
-  await service.pi.fs.remove(entry.path);
+  await service.io.remove(entry.path,input.workspacePath);
   if (await service.exists(entry.path,input.workspacePath) !== null) throw new Error(`DELETE_VERIFY_FAILED: ${entry.path} is still present`);
   // Catch preparations published between the first purge and the deletion.
   // Later publications verify their references and clean their owned trace.

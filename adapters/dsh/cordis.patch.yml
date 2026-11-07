@@ -1,0 +1,3 @@
+- insert:
+    - id: bone-project-wiki
+      name: '@bone/dsh-project-wiki'

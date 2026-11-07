@@ -1,5 +1,36 @@
 # 更新日志（CHANGELOG）
 
+## 0.4.1 / DSH adapter 0.2.1 (memory quality admission)
+
+- Require current-Agent memory writes to use `maintainMemory` with bounded value, durability, novelty, future-use and evidence assessment. Skip negative decisions before library I/O; reject direct Agent memory save/remember, including identity-only updates. Host-owned invocation origin remains isolated across queued work.
+- Require Chinese conceptual memory titles and synthesized Chinese facts/summaries for retained Agent candidates. Preserve independent linked-memory titles through reads, source renames and reloads while retaining original source titles and text. Manual panel editing and schema-version-1 records remain compatible.
+- Suppress exact normalized duplicate facts within the same scope after checking current actual sources. Semantic usefulness and paraphrase novelty remain current-model judgments, not independent host verification.
+- Add separate title editing and draft protection in the original document-memory form. Keep acceptance datasets separate from the live demonstration; remove only the four identified owned fixture memories after backup.
+
+## 0.4.0 / DSH adapter 0.2.0 (current-Agent memory maintenance)
+
+- Replace active literal keyword settlement capture with trusted current-Agent maintenance: finish the task, identify stable user-explicit or verified increments, read existing themes and source bodies, and save minimal revisions through the real tool. No separate model or history scan is started.
+- Generate `.bone-project-wiki/memory/MEMORY.md` as a bounded topic-routing index after initialization, reindex and record mutations. Keep fact bodies, confirmation, scopes and source freshness in the original records; do not overwrite project-root or unowned main files.
+- Add plan-safe `memoryIndex` for a fresh read-only projection, additive main-file publication metadata, and a collapsed main-file preview in the original memory overview. Index failures remain visible without losing committed record revisions.
+- Preserve record schema 1, permissions, original UI/autosave, per-project queues, source-linked memory and recall budgets. Existing direct helper exports remain compatibility APIs, not active automatic capture paths.
+
+## 0.3.7 / DSH adapter 0.1.1 (local candidates)
+
+- Show only the running current-client plugin version in a compact title badge: the knowledge version in PI or the adapter version in DSH. Missing or invalid current-client version metadata hides the badge.
+- Restore the original PI two-tab layout, collapsible file tree, typography, document-linked memory editor and 350 ms autosave in DSH. Compile one renderer into per-slot native React mounts with scoped DOM, styles, events and resource cleanup.
+- Preserve live editor identity, typing, focus, selection and summary drafts across delayed saves, refresh, visibility and independent projects. Protect hidden-tab drafts before reload and close context menus without delayed-listener races.
+- Audit recall, genuine-user capture, settlement, errors, disable/re-enable and disposal. Revalidate actual memory/source bodies after diagnostic I/O, cancel unfinished owned writes, preserve continuation scope and newest bounded corrections, and clean only exactly owned trace versions.
+- Fix DSH trace reading/forgetting with real opaque provider versions and reject the task-only default-page false positive without losing explicit default-tool preferences. Keep strict remember input validation through an explicit UI field projection.
+- Document the PI final-settlement/steering-provenance and DSH accepted-text-on-unload host limits in `docs/memory-trigger-audit.md`. Record schema, permissions, privacy bounds and selection budgets are unchanged. These candidates are not publicly published.
+
+## DSH adapter 0.1.0 (independent local candidate)
+
+- Add a prebuilt DeepSeek Harness 0.2.2-rc.1 Cordis bundle with the shared project_wiki tool, native React sidebar/conversation pages and owner-authenticated Gateway calls.
+- Bind project authority to the invoking session's original directory; retain independent project queues, provider-backed sandbox checks, opaque version guards, cancellation and readback conflict protection.
+- Share schema-version-1 knowledge and memory with PI without migration; verify both read directions, linked-source freshness, candidate isolation and bounded task-relevant recall. Personal preferences and transcripts remain host-owned.
+- Add scoped automatic preparation and successful-turn capture, private bounded diagnostics, explicit native saves, conflict drafts, imports and offline HTML/XLSX previews. Disable unsupported directory deletion and Web open/reveal actions.
+- Add bundle/index builders, isolated install/restart and native acceptance coverage. Public npm/index publication is pending; the PI release version and installed user profiles are unchanged.
+
 ## 0.3.6 (project-isolated requests)
 
 - Resolve the actual host workspace before request admission, maintain independent project queues, and use one FIFO queue for sessions sharing a project. Calls in different projects can progress concurrently.

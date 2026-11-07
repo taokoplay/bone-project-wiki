@@ -41,12 +41,12 @@ function projectDocumentMemory(memory, documents, sourceUnverified = false) {
     else if (document.status !== 'confirmed') state = 'draft';
     else state = documentContentHash(document) === ref.contentHash ? 'current' : 'stale';
   }
-  const title = memoryTitle(document?.title, memoryTitle(memory.title));
+  const title = memoryTitle(memory.title, memoryTitle(document?.title));
   return {
     ...memory,
     title,
     content: state === 'current' ? memory.content : '',
-    documentLink: { state, recordId: ref.recordId, readWhen: ref.readWhen, ...(document ? { document: documentMeta(document, title) } : {}) },
+    documentLink: { state, recordId: ref.recordId, readWhen: ref.readWhen, ...(document ? { document: documentMeta(document, memoryTitle(document.title)) } : {}) },
   };
 }
 module.exports = { validRecordId, stableRecordId, documentContentHash, normalizeDocumentRef, projectDocumentMemory };

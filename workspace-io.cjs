@@ -1,6 +1,7 @@
 'use strict';
 const {hash}=require('./core.cjs');
 const {notFound}=require('./operation-errors.cjs');
+const {changesMainMemory}=require('./memory-main.cjs');
 class WorkspaceIO {
  constructor(service){this.service=service;}
  async read(name,workspacePath,fresh=false){
@@ -11,6 +12,7 @@ class WorkspaceIO {
  async write(name,value,workspacePath){
   const service=this.service,scope=service.requests.operation;await service.workspace(workspacePath);scope?.invalidate(name);
   try{await service.pi.fs.writeText(name,value);}finally{scope?.invalidate(name);}
+  if(scope&&changesMainMemory(name))scope.mainMemoryChanged=true;
   await service.workspace(workspacePath);
  }
  async verified(name,raw,workspacePath){
@@ -26,6 +28,7 @@ class WorkspaceIO {
  async remove(name,workspacePath){
   const service=this.service,scope=service.requests.operation;await service.workspace(workspacePath);scope?.invalidate(name);
   try{await service.pi.fs.remove(name);}finally{scope?.invalidate(name);}
+  if(scope&&changesMainMemory(name))scope.mainMemoryChanged=true;
   await service.workspace(workspacePath);
  }
 }

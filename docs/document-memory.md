@@ -2,6 +2,8 @@
 
 状态：文档关联流程自 0.2.0 提供；0.3.1 包含阶段 A 的只读总览与召回解释，不改变记录所有权或宿主权限，不调用外部模型。
 
+From 0.4.1, Agent writes must use `maintainMemory` with the quality assessment described in [memory maintenance](memory-maintenance.md). The save/remember service paths below describe persistence mechanics and explicit manual panel editing; they cannot bypass Agent admission. A separate `memoryTitle` is preserved in the linked memory through source renames, reads and reloads. Source metadata retains its original title and current revision.
+
 ## Ownership
 
 The knowledge document owns the full rules, scope, exceptions and evidence. A memory record owns only a short summary, a reading trigger and a stable reference. The master context is derived from those records; it is not a second editable copy of the rules.

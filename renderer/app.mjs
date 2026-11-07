@@ -1,7 +1,7 @@
 import { t, setLocale, errorText } from './i18n.mjs';
 import { safeImage, collectFiles } from './content.mjs';
-import { createSelect, closeAnyControl, showContextMenu } from './controls.mjs';
-import { rememberDocumentForm } from './document-memory.mjs';
+import { createSelect, createMenu, closeAnyControl, showContextMenu } from './controls.mjs';
+import { rememberDocumentForm, rememberInput } from './document-memory.mjs';
 import { mountNoteEditor } from './note-editor.mjs';
 import { htmlPreview } from './html-preview.mjs';
 import { noteReader } from './note-reader.mjs';
@@ -13,6 +13,7 @@ import { createLatestSearch } from './latest-search.mjs';
 import { saveRecord, withSavedEntry } from './save-record.mjs';
 import { createPointerUpdates } from './pointer-updates.mjs';
 import { createFileTree } from './file-tree.mjs';
+import { versionLabel } from './version.mjs';
 
 const bridge = window.pluginBridge, sidebar = createSidebarToggle(t, closeAnyControl);
 const app = document.querySelector('#app');
@@ -28,6 +29,7 @@ const currentEntries = () => sectionEntries(state.section);
 const sectionCorrupted = section => state.snapshot?.sections?.[section]?.corrupted || [];
 const allCorrupted = () => ['knowledge', 'memory', 'development'].flatMap(sectionCorrupted);
 const subscriptions = [];
+let disposed = false, stopFocusRefresh;
 const element = (tag, text, className) => {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -88,14 +90,15 @@ function message(text = '', error = false) {
   }
 }
 function problem(error) { message(`${t('error')}: ${errorText(error)}`, true); }
-const active = epoch => epoch === state.epoch;
+const active = epoch => !disposed && epoch === state.epoch;
 function lock() {
   document.querySelectorAll('[data-mutation]').forEach(node => { node.disabled = state.busy || state.stale || !state.snapshot?.workspacePath; });
   document.querySelectorAll('form').forEach(node => { node.inert = state.busy; });
   document.querySelectorAll('.memory-policy-editor').forEach(node => { node.inert = state.busy || state.stale; });
-  document.querySelectorAll('.note-title-input, .note-content-input, [name="title"], [name="content"], [name="memorySummary"], [name="readWhen"]').forEach(node => { if (state.stale) node.readOnly = true; });
+  document.querySelectorAll('.note-title-input, .note-content-input, [name="title"], [name="content"], [name="memoryTitle"], [name="memorySummary"], [name="readWhen"]').forEach(node => { if (state.stale) node.readOnly = true; });
   app.setAttribute('aria-busy', String(state.busy));
 }
+function hostAction(node, capability) { node.disabled = state.snapshot?.hostCapabilities?.[capability] === false; return node; }
 function mutation(node) { node.dataset.mutation = ''; return node; }
 async function request(action, payload = {}, epoch = state.epoch, channel = 'wiki') {
   if (!bridge) throw new Error(t('unavailable'));
@@ -138,6 +141,12 @@ function renderShell() {
   const header = element('header');
   const identity = element('div', undefined, 'identity');
   identity.append(sidebar.button, element('h1', t('library')));
+  const currentVersion = versionLabel(state.snapshot?.versionInfo);
+  if (currentVersion) {
+    const badge = element('span', currentVersion, 'plugin-version');
+    badge.setAttribute('aria-label', `${t('currentVersion')}: ${currentVersion}`);
+    badge.title = `${t('currentVersion')}: ${currentVersion}`; identity.append(badge);
+  }
   const tools = element('div', undefined, 'tools');
   if (state.snapshot?.initialized) {
     const tabs = element('div', undefined, 'section-tabs');
@@ -156,6 +165,12 @@ function renderShell() {
     memTab.setAttribute('tabindex', !isKnowledge ? '0' : '-1');
     tabs.append(kbTab, memTab);
     tools.append(tabs);
+  if (state.snapshot?.initialized && bridge?.panelActions) {
+    tools.append(createMenu({ label: t('more'), align: 'end', items: () => [
+      { label: t('import'), onSelect: importView }, { label: t('preferences'), onSelect: preferences },
+      { label: t('context'), onSelect: context }, { label: t('export'), onSelect: exportHtml },
+    ] }).element);
+  }
   }
   header.append(identity, tools);
   notice = element('div', undefined, 'notice'); notice.setAttribute('aria-live', 'polite');
@@ -310,6 +325,7 @@ function renderDetail() {
     const epoch = state.epoch, view = state.view;
     const current = () => active(epoch) && view === state.view && state.section === 'memory' && !state.stale;
     overviewView = createMemoryOverview(t, {
+      mainIndex: snapshot.memoryCapabilities?.mainIndex === true,
       load:(action,payload={})=>request(action,payload,epoch), isCurrent:current,
       onOpenMemory:id=>{ if (current()&&leave()) void openRecord({id,section:'memory'}); },
       onOpenSource:recordId=>{
@@ -387,7 +403,7 @@ function renderDetail() {
     revealBtn.addEventListener('click', () => executeReveal(entry.path));
     const openBtn = element('button', '在系统中打开', 'btn btn-secondary');
     openBtn.addEventListener('click', () => request('openDefault', { path: entry.path }));
-    actions.append(revealBtn, openBtn);
+    actions.append(hostAction(revealBtn, 'reveal'), hostAction(openBtn, 'externalOpen'));
     article.append(actions);
   } else if (entry.kind === 'audio') {
     const card = element('div', undefined, 'attachment-card media-card');
@@ -409,7 +425,7 @@ function renderDetail() {
     openBtn.addEventListener('click', () => request('openDefault', { path: entry.path }));
     const revealBtn = element('button', t('revealInFinder') || '打开文件位置', 'btn btn-secondary');
     revealBtn.addEventListener('click', () => executeReveal(entry.path));
-    actions.append(openBtn, revealBtn);
+    actions.append(hostAction(openBtn, 'externalOpen'), hostAction(revealBtn, 'reveal'));
     article.append(actions);
   } else if (entry.kind === 'video') {
     const card = element('div', undefined, 'attachment-card media-card');
@@ -431,7 +447,7 @@ function renderDetail() {
     openBtn.addEventListener('click', () => request('openDefault', { path: entry.path }));
     const revealBtn = element('button', t('revealInFinder') || '打开文件位置', 'btn btn-secondary');
     revealBtn.addEventListener('click', () => executeReveal(entry.path));
-    actions.append(openBtn, revealBtn);
+    actions.append(hostAction(openBtn, 'externalOpen'), hostAction(revealBtn, 'reveal'));
     article.append(actions);
   } else if (entry.kind === 'pdf') {
     const card = element('div', undefined, 'attachment-card');
@@ -447,7 +463,7 @@ function renderDetail() {
     openBtn.addEventListener('click', () => request('openDefault', { path: entry.path }));
     const revealBtn = element('button', t('revealInFinder') || '打开文件位置', 'btn btn-secondary');
     revealBtn.addEventListener('click', () => executeReveal(entry.path));
-    actions.append(openBtn, revealBtn);
+    actions.append(hostAction(openBtn, 'externalOpen'), hostAction(revealBtn, 'reveal'));
     article.append(actions);
   } else if (entry.kind === 'attachment') {
     const card = element('div', undefined, 'attachment-card');
@@ -468,7 +484,7 @@ function renderDetail() {
     openBtn.addEventListener('click', () => request('openDefault', { path: entry.path }));
     const revealBtn = element('button', t('revealInFinder') || '打开文件位置', 'btn btn-secondary');
     revealBtn.addEventListener('click', () => executeReveal(entry.path));
-    actions.append(openBtn, revealBtn);
+    actions.append(hostAction(openBtn, 'externalOpen'), hostAction(revealBtn, 'reveal'));
     card.append(badge, info);
     article.append(card, actions);
   }
@@ -601,7 +617,8 @@ function appendDocumentMemory(entry) {
     const captureDraft = values => {
       if (!active(editorEpoch) || editorView !== state.view || state.stale) return;
       const policyChanged = JSON.stringify(values.scopePaths || []) !== JSON.stringify(policy?.scopePaths || [])
-        || (values.importance || 'normal') !== (policy?.importance || 'normal');
+        || (values.importance || 'normal') !== (policy?.importance || 'normal')
+        || values.memoryTitle !== (policy?.title || entry.title);
       state.memoryDraft = values.summary || values.readWhen || policyChanged ? { workspacePath, recordId: entry.recordId, ...values } : null;
       message(t('unsaved'));
     };
@@ -609,7 +626,7 @@ function appendDocumentMemory(entry) {
       if (state.dirty) { problem(new Error(t('saveBeforeLink'))); return; }
       captureDraft(values);
       void perform(async epoch => {
-        const saved = await request('remember', { ...state.entry, ...values, kind: 'document', status: 'confirmed', expectedRevision: state.entry.revision }, epoch);
+        const saved = await request('remember', rememberInput(state.entry, values), epoch);
         state.entry = saved.document;
         if (saved.linked) state.memoryDraft = null;
         await updateSnapshot(epoch);
@@ -814,7 +831,7 @@ function appearance(value) {
   theme.textContent = typeof value?.pluginTheme?.css === 'string' ? value.pluginTheme.css : '';
 }
 window.addEventListener('beforeunload', event => { if (state.dirty || state.memoryDraft) { event.preventDefault(); event.returnValue = ''; } });
-window.addEventListener('pagehide', () => { latestSearch.dispose(); noteEditor?.dispose(); clearTimeout(noticeTimer); }, { once: true });
+window.addEventListener('pagehide', dispose, { once: true });
 let dropOverlay = null;
 async function extractDropEntries(dataTransfer) {
   const result = [];
@@ -955,7 +972,7 @@ function setupDragAndDrop() {
 window.wikiUi = { handleDroppedFiles, preferences, importView, context, exportHtml, editRecord: entry => { state.view++; state.mode = 'edit'; state.entry = entry || null; renderDetail(); }, refresh };
 async function start() {
   setupDragAndDrop();
-  watchFocusRefresh({ state, request, onWorkspaceChanged: workspaceChanged, onError: problem,
+  stopFocusRefresh = watchFocusRefresh({ state, request, onWorkspaceChanged: workspaceChanged, onError: problem,
     onSnapshot: (snapshot, entry) => {
       state.snapshot = snapshot;
       if (entry !== undefined) state.entry = entry;
@@ -966,11 +983,21 @@ async function start() {
   });
   renderShell(); empty(detail, 'loading', 'pending');
   if (bridge) {
-    try { setLocale(await bridge.invoke('app.getLocale')); } catch (error) { console.error('Locale lookup failed', error); }
-    try { appearance(await bridge.invoke('app.getAppearance')); } catch (error) { console.error('Appearance lookup failed', error); }
+    try { const locale = await bridge.invoke('app.getLocale'); if (disposed) return; setLocale(locale); }
+    catch (error) { if (disposed) return; console.error('Locale lookup failed', error); }
+    try { const value = await bridge.invoke('app.getAppearance'); if (disposed) return; appearance(value); }
+    catch (error) { if (disposed) return; console.error('Appearance lookup failed', error); }
     for (const event of ['workspace:changed', 'session:activated']) subscriptions.push(bridge.on(event, workspaceChanged));
     subscriptions.push(bridge.on('appearance:changed', appearance));
   }
   await refresh();
 }
-start();
+export function dispose() {
+  if (disposed) return;
+  disposed = true; state.epoch++; state.view++;
+  latestSearch.dispose(); noteEditor?.dispose(); pointerUpdates.dispose(); stopFocusRefresh?.();
+  overviewView?.dispose?.(); clearTimeout(noticeTimer); closeAnyControl();
+  for (const unsubscribe of subscriptions.splice(0)) unsubscribe?.();
+  editorDialog?.close(); dropOverlay?.remove(); app.replaceChildren();
+}
+export const ready = start().catch(error => { if (!disposed) problem(error); });

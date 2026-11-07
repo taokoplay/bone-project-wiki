@@ -247,6 +247,7 @@ export async function saveAutomaticMemories(cwd, candidates, signal) {
       try { await handle.writeFile(raw, 'utf8'); } finally { await handle.close(); }
       signal?.throwIfAborted();
       await safeDirectory(cwd, MEMORY_ROOT);
+      signal?.throwIfAborted();
       await fs.rename(temporary, target);
     } finally { if (created) await fs.rm(temporary, { force: true }); }
     existing.add(key); saved += 1;

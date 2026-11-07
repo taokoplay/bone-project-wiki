@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "bone.project-wiki",
   "name": "BoneProjectWiki",
-  "version": "0.3.6",
-  "description": "A user-owned project knowledge base with document-linked memory, a read-only memory overview and explainable local recall.",
+  "version": "0.4.1",
+  "description": "Project knowledge with current-Agent memory maintenance, a generated main memory index and source-verified local recall.",
   "author": "taokoplay",
   "homepage": "https://github.com/taokoplay/bone-project-wiki",
   "repository": "https://github.com/taokoplay/bone-project-wiki",
@@ -11,13 +11,13 @@
   "i18n": {
     "en": {
       "name": "Project Knowledge Base",
-      "description": "User-owned project knowledge, document-linked memory, a grouped read-only memory overview and explainable local recall.",
-      "safetyNotes": "Operates strictly locally within the project .bone-project-wiki directory. No cloud account or external network calls required."
+      "description": "Project knowledge, current-Agent memory maintenance, a generated MEMORY.md topic index and explainable source-verified recall.",
+      "safetyNotes": "Project files stay under .bone-project-wiki. The plugin makes no separate network or model request; Agent maintenance uses the current conversation model."
     },
     "zh-CN": {
       "name": "项目知识库",
-      "description": "用户私有的项目知识库，支持树形文件管理、文档关联记忆、只读记忆总览与可解释的本地召回。",
-      "safetyNotes": "完全本地运行，仅在当前项目 .bone-project-wiki/ 目录下读写文件，不向外网发送任何数据。"
+      "description": "项目知识库，支持当前 Agent 提炼记忆、自动生成主记忆索引、文档关联与可解释召回。",
+      "safetyNotes": "项目文件保存在 .bone-project-wiki/。插件不单独发起网络或模型请求，Agent 提炼沿用当前会话模型。"
     }
   },
   "main": "main.js",

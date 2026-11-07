@@ -25,6 +25,11 @@ export function rememberDocumentForm(entry, t, { draft, policy, onDraftChange, o
   disclosure.append(node('summary', t('rememberDocument')));
   disclosure.append(node('p', t('rememberDocumentHelp'), 'hint'));
   const form = node('form', undefined, 'document-memory-form');
+  const titleLabel = node('label', undefined, 'field');
+  titleLabel.append(node('span', t('memoryTitleLabel')));
+  const title = node('input'); title.name = 'memoryTitle'; title.maxLength = 200; title.required = true;
+  title.placeholder = t('memoryTitlePlaceholder');
+  title.value = draft?.memoryTitle ?? policy?.title ?? entry.title; titleLabel.append(title);
   const summaryLabel = node('label', undefined, 'field');
   summaryLabel.append(node('span', t('memorySummary')));
   const summary = node('textarea'); summary.name = 'memorySummary'; summary.maxLength = 800; summary.required = true;
@@ -39,13 +44,19 @@ export function rememberDocumentForm(entry, t, { draft, policy, onDraftChange, o
   confirmLabel.append(confirm, node('span', t('confirmDocument')));
   const save = node('button', t('confirmAndRemember'), 'primary'); save.type = 'submit'; save.dataset.mutation = '';
   if (entry.status === 'archived') save.disabled = true;
-  form.append(summaryLabel, whenLabel, settings.element, confirmLabel, save);
-  form.addEventListener('input', () => onDraftChange({ summary: summary.value, readWhen: when.value, ...settings.read() }));
+  form.append(titleLabel, summaryLabel, whenLabel, settings.element, confirmLabel, save);
+  form.addEventListener('input', () => onDraftChange({ memoryTitle: title.value, summary: summary.value, readWhen: when.value, ...settings.read() }));
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
-    onRemember({ summary: summary.value.trim(), readWhen: when.value.trim(), ...settings.read() });
+    onRemember({ memoryTitle: title.value.trim(), summary: summary.value.trim(), readWhen: when.value.trim(), ...settings.read() });
   });
   disclosure.append(form);
   return disclosure;
+}
+
+export function rememberInput(entry, values) {
+  const { id, recordId, title, category, content, source, tags, topics, revision } = entry;
+  return { id, ...(recordId ? { recordId } : {}), title, category, content, source, tags, topics,
+    ...values, kind: 'document', status: 'confirmed', expectedRevision: revision };
 }

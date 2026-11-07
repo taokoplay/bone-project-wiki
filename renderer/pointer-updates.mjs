@@ -25,7 +25,7 @@ export function createPointerUpdates({ document: doc = document, window: win = w
     if (released) { clearTimer(timer); timer = setTimer(finish, 0); }
   }, { signal: lifecycle.signal });
   win.addEventListener('pointercancel', finish, options);
-  win.addEventListener('blur', event => { if (event.target === win) finish(); }, options);
+  win.addEventListener('blur', event => { if (event.target === win || event.target === doc.defaultView) finish(); }, options);
   function dispose() {
     clearTimer(timer); timer = null; pending.clear(); lifecycle.abort();
   }

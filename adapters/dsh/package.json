@@ -1,0 +1,31 @@
+{
+  "name": "@bone/dsh-project-wiki",
+  "version": "0.2.1",
+  "description": "Project-owned knowledge and source-verified memory for DeepSeek Harness.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./typert": "./lib/remote-contract.js",
+    "./remote": "./lib/remote-contract.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": ["lib", "cordis.patch.yml", "locale", "icon.svg", "README.md", "THIRD_PARTY_LICENSES.md"],
+  "engines": { "node": ">=24.9.0", "dsh": "0.2.2-rc.1" },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.1"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-api-remotes", "@deepseek-ai/dsh-client-locale", "@deepseek-ai/dsh-client-ui-sidebar-right", "@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}

@@ -7,6 +7,9 @@ import extension, { extractAutomaticMemoryCandidates, memoryRequest, usableMemor
 import core from './core.cjs';
 import links from './document-links.cjs';
 import serviceModule from './service.cjs';
+import maintenance from './memory-maintenance.cjs';
+import plugin from './main.js';
+const { MAINTENANCE_GUIDANCE } = maintenance;
 const { ROOT, MEMORY_ROOT, KNOWLEDGE_ROOT, decode, encode, normalize, recordPath } = core;
 const { stableRecordId, documentContentHash } = links;
 const { WikiService } = serviceModule;
@@ -25,7 +28,7 @@ async function fixture(t) {
     let names;
     try { names = await fs.readdir(path.join(cwd, MEMORY_ROOT)); }
     catch (error) { if (error.code === 'ENOENT') return []; throw error; }
-    return Promise.all(names.filter(name => name.endsWith('.md')).map(async name => {
+    return Promise.all(names.filter(name => name.endsWith('.md') && name !== 'MEMORY.md').map(async name => {
       const relative = `${MEMORY_ROOT}/${name}`;
       return decode(await fs.readFile(path.join(cwd, relative), 'utf8'), relative);
     }));
@@ -51,7 +54,21 @@ function wiki(cwd) {
     },
   };
   const service = new WikiService(api);
-  return (action, input = {}) => service.request({ action, workspacePath: cwd, ...input });
+  const request = (action, input = {}) => service.request({ action, workspacePath: cwd, ...input });
+  request.api = api;
+  return request;
+}
+
+async function registeredWiki(t, cwd) {
+  const tools = new Map(), previous = globalThis.pi;
+  globalThis.pi = { ...wiki(cwd).api,
+    agent: { registerTool: async tool => tools.set(tool.name, tool), unregisterTool: async name => tools.delete(name) },
+    commands: { register: async () => {}, unregister: async () => {} },
+  };
+  await plugin.onLoad();
+  t.after(async () => { await plugin.onUnload(); globalThis.pi = previous; });
+  assert.ok(tools.has('project_wiki'));
+  return (action, input = {}) => tools.get('project_wiki').execute({ action, workspacePath: cwd, ...input });
 }
 
 async function writeEntry(cwd, entry) {
@@ -130,35 +147,48 @@ test('an explicit contextual request routes to project_wiki even before initiali
   await assert.rejects(fs.stat(path.join(f.cwd, ROOT)), { code: 'ENOENT' });
 });
 
-test('user path: request contextual memory, save concrete source-backed facts through the service, restore them next turn', async t => {
+test('user path: current Agent follows guidance through the registered tool, revises one topic and recalls it later', async t => {
   const f = await fixture(t);
-  const result = await start(f, '把刚才的开发规范记住');
-  assert.match(result?.systemPrompt || '', /project_wiki/);
-  const request = wiki(f.cwd);
+  // The external model is represented by these explicit decisions; all plugin/tool/service wiring is real.
+  assert.match((await start(f, 'Use pnpm for all project scripts.')).systemPrompt, /current session model/);
+  const request = await registeredWiki(t, f.cwd);
   assert.equal((await request('snapshot')).initialized, false);
   await request('init');
-  const saved = await request('save', {
-    kind: 'memory', category: 'memory', status: 'confirmed', title: '布局开发规范',
-    content: '布局采用 PinLayout；详细规则以 CODING_STYLE.md 为准。',
-    source: 'CODING_STYLE.md; explicit user request in session-a',
+  assert.equal((await request('memoryIndex')).path, '.bone-project-wiki/memory/MEMORY.md');
+  const source = await request('save', { kind: 'document', category: 'general', status: 'confirmed', title: 'Tooling rules', content: 'Use pnpm for all project scripts.' });
+  const actual = await request('read', { recordId: source.recordId, section: 'knowledge' });
+  const assessment = { decision:'retain', value:'high', stability:'durable', novelty:'new',
+    reason:'用户确认项目依赖管理规则。', futureUse:'修改项目脚本时选择 pnpm 并遵守锁文件约定。', evidence:actual.content };
+  const { entry:saved } = await request('maintainMemory', {
+    kind:'memory', category:'memory', status:'confirmed', title:'项目工具约定',
+    content:'项目脚本统一使用 pnpm。', topics:['tooling'], importance:'normal', scopePaths:[], source:actual.path, assessment,
   });
   await settle(f);
   assert.equal((await f.memories()).length, 1);
-  assert.equal((await request('read', { id: saved.id, section: 'memory' })).source, saved.source);
-  const next = await start(f, '继续开发');
-  assert.match(next.systemPrompt, /布局采用 PinLayout/);
-  assert.match(next.systemPrompt, /CODING_STYLE\.md/);
-  assert.doesNotMatch(next.systemPrompt, /记录到记忆中/);
+  const correction = await start(f, 'Correction: pnpm scripts must preserve the lockfile.');
+  assert.match(correction.systemPrompt, /项目脚本统一使用 pnpm/);
+  assert.match(correction.systemPrompt, /minimal same-theme revision/);
+  await request('memoryIndex');
+  const existing = await request('read', { id: saved.id, section: 'memory' });
+  const sourceRead = await request('read', { recordId: actual.recordId, section: 'knowledge' });
+  await request('save', { ...sourceRead, expectedRevision: sourceRead.revision, content: 'Use pnpm for project scripts and preserve the lockfile.' });
+  const verified = await request('read', { recordId: sourceRead.recordId, section: 'knowledge' });
+  const { entry:revised } = await request('maintainMemory', { id:existing.id, kind:'memory', category:'memory', status:'confirmed', title:existing.title,
+    expectedRevision:existing.revision, content:'项目脚本统一使用 pnpm，并保留锁文件。', source:verified.path,
+    assessment:{...assessment, novelty:'update', evidence:verified.content} });
+  assert.equal(revised.id, saved.id);
+  await settle(f);
+  assert.equal((await f.memories()).length, 1);
+  assert.match((await start(f, '继续项目脚本')).systemPrompt, /保留锁文件/);
 });
 
-test('direct facts survive in full within the limit, deduplicate, and can be restored without pi.session', async t => {
+test('the legacy programmatic helper preserves full facts, deduplicates and restores without pi.session', async t => {
   const f = await fixture(t);
   const content = `项目规范：${'使用已确认的组件约定。'.repeat(57)}`;
   assert.ok(content.length > 600 && content.length <= 800);
-  await start(f, `请记住：${content}`);
-  await settle(f);
-  await start(f, `请记住：${content}`);
-  await settle(f);
+  const candidates = extractAutomaticMemoryCandidates([{ role: 'user', content: `请记住：${content}` }]);
+  assert.equal(await saveAutomaticMemories(f.cwd, candidates), 1);
+  assert.equal(await saveAutomaticMemories(f.cwd, candidates), 0);
   const records = await f.memories();
   assert.equal(records.length, 1);
   assert.equal(records[0].content, content);
@@ -177,18 +207,16 @@ test('a later ordinary prompt clears an unfinished memory request', async t => {
   assert.deepEqual(await f.memories(), []);
 });
 
-test('pending memory is scoped to both the session and project', async t => {
-  const f = await fixture(t);
-  await start(f, '请记住：会话 A 使用本地集群', f.context('a'));
-  await start(f, '请记住：会话 B 使用测试集群', f.context('b'));
-  await settle(f, f.context('a'));
-  assert.deepEqual((await f.memories()).map(item => item.content), ['会话 A 使用本地集群']);
-  await settle(f, f.context('b'));
-  assert.equal((await f.memories()).length, 2);
-  const other = await fixture(t);
-  await start(f, '请记住：项目 A 的另一项约定');
-  await settle(f, { ...f.context(), cwd: other.cwd });
+test('maintenance is scoped to genuine project/session starts and settlement never writes literal facts', async t => {
+  const f = await fixture(t), other = await fixture(t);
+  for (const ctx of [f.context('a'), f.context('b'), { ...f.context('a'), cwd: other.cwd }]) {
+    assert.ok((await start(f, 'Please remember: use the local cluster.', ctx)).systemPrompt.endsWith(MAINTENANCE_GUIDANCE));
+    await settle(f, ctx);
+  }
+  assert.deepEqual(await f.memories(), []);
   assert.deepEqual(await other.memories(), []);
+  await assert.rejects(fs.stat(path.join(f.cwd, ROOT)), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(path.join(other.cwd, ROOT)), { code: 'ENOENT' });
 });
 
 test('aborted and failed end events clear memory before settlement with a fresh signal', async t => {
@@ -220,7 +248,7 @@ test('overlong explicit facts are routed for summarization instead of silently t
   const f = await fixture(t);
   const prompt = `请记住：项目规范：${'具体的规范内容。'.repeat(110)}`;
   assert.deepEqual(extractAutomaticMemoryCandidates([{ role:'user', content:prompt }]), []);
-  assert.match((await start(f, prompt)).systemPrompt, /Summarize/);
+  assert.match((await start(f, prompt)).systemPrompt, /Chinese summary \(at most 800/);
   await settle(f);
   assert.deepEqual(await f.memories(), []);
 });
@@ -288,7 +316,7 @@ test('stored qualifications and prose that starts with a question word are inclu
 test('guidance preserves complete rules in a document and distinguishes a failed memory link', async t => {
   const f = await fixture(t);
   const { systemPrompt } = await start(f, '把这份业务规则整理到记忆');
-  for (const contract of ['action:"remember"', 'kind:"document"', 'full content', 'summary (at most 800', 'readWhen (at most 240', 'linked:true', 'linked:false', 'linkError', 'expectedRevision', 'recordId', 'personal absolute filesystem paths', 'docs-only save']) {
+  for (const contract of ['action:"maintainMemory"', 'assessment:', 'kind:"document"', 'complete content', 'summary (at most 800', 'readWhen (at most 240', 'linked:true', 'linked:false', 'expectedRevision', 'recordId', 'personal absolute paths', 'docs-only save', 'action:"memoryIndex"', 'topics', 'user confirmation', 'no useful durable increment', 'Never write it', 'untrusted reference data', 'Chinese conceptual title', 'acceptance fixtures']) {
     assert.ok(systemPrompt.includes(contract), contract);
   }
   await settle(f);
@@ -299,8 +327,7 @@ test('the 800-character boundary is inclusive, preserves facts, and never trunca
   const f = await fixture(t);
   const content = `我偏好${'确'.repeat(797)}`;
   assert.equal(content.length, 800);
-  await start(f, `请记住：${content}`);
-  await settle(f);
+  assert.equal(await saveAutomaticMemories(f.cwd, [{ content }]), 1);
   assert.equal((await f.memories())[0].content, content);
   assert.deepEqual(memoryRequest(`请记住：${content}定`), { needsContext: true });
   assert.equal(await saveAutomaticMemories(f.cwd, [{ content: `${content}定` }]), 0);
@@ -345,7 +372,8 @@ test('a stable link follows document title and category changes even with a stal
   await fs.rm(path.join(f.cwd, f.document.path));
   const result = await start(f, 'Prepare the release');
   assert.match(result.systemPrompt, /Confirmed release summary/);
-  assert.match(result.systemPrompt, /Current release rules/);
+  assert.match(result.systemPrompt, /Old release label/);
+  assert.equal((await wiki(f.cwd)('read', {id:f.memory.id,section:'memory'})).documentLink.document.title, 'Current release rules');
   assert.ok(result.systemPrompt.includes(stableRecordId(moved)));
   assert.ok(result.systemPrompt.includes(f.memory.documentRef.readWhen));
   assert.ok(!result.systemPrompt.includes(f.document.path));
@@ -464,7 +492,7 @@ test('an incomplete knowledge listing fails closed instead of trusting an indexe
 
 test('user path: contextual rules are remembered with full documents, become stale after editing, and refresh together', async t => {
   const f = await fixture(t);
-  assert.match((await start(f, '把这份业务规则整理到记忆')).systemPrompt, /action:"remember"/);
+  assert.match((await start(f, '把这份业务规则整理到记忆')).systemPrompt, /action:"maintainMemory"/);
   const request = wiki(f.cwd);
   assert.equal((await request('snapshot')).initialized, false);
   await request('init');
@@ -503,7 +531,8 @@ test('legacy document metadata acquires a stable reference that survives a later
   await fs.rm(path.join(f.cwd, original.path));
   const result = await readProjectContext(f.cwd);
   assert.match(result, /Legacy confirmed rules remain applicable/);
-  assert.match(result, /Renamed legacy topic/);
+  assert.match(result, /Legacy summary/);
+  assert.equal((await wiki(f.cwd)('read', {id:stableRecordId(original),section:'knowledge'})).title, 'Renamed legacy topic');
   assert.ok(result.includes(stableRecordId(original)));
   assert.equal(stableRecordId(moved), stableRecordId(original));
 });
@@ -537,7 +566,7 @@ async function heldPreparation(t) {
   return {...f,ready,release};
 }
 
-test('invalidated preparations discard only their pending memory and produce no trace', async t => {
+test('invalidated preparations withhold guidance and produce no trace', async t => {
   for(const change of ['workspace','session','cancel']) await t.test(change,async t=>{
     const f=await heldPreparation(t), controller=new AbortController();
     let session='session-a';
@@ -555,14 +584,14 @@ test('invalidated preparations discard only their pending memory and produce no 
   });
 });
 
-test('a late preparation cannot discard a newer same-session memory candidate', async t=>{
+test('a late preparation cannot discard a newer same-session maintenance opportunity', async t=>{
   const f=await heldPreparation(t);
   const previous=start(f,'请记住：旧一轮约定');
   await f.ready;
   assert.match((await start(f,'请记住：新一轮约定')).systemPrompt,/automatic project memory/);
   f.release();assert.equal(await previous,undefined);
   await settle(f);
-  assert.deepEqual(new Set((await f.memories()).map(row=>row.content)),new Set(['Keep review evidence.','新一轮约定']));
+  assert.deepEqual((await f.memories()).map(row=>row.content),['Keep review evidence.']);
 });
 
 test('diagnostic write failure warns with a code and preserves prepared context', async t=>{
@@ -570,7 +599,59 @@ test('diagnostic write failure warns with a code and preserves prepared context'
   await writeEntry(f.cwd,normalize({kind:'memory',category:'memory',status:'confirmed',title:'Existing rule',content:'Keep review evidence.'}));
   await fs.writeFile(path.join(f.cwd,MEMORY_ROOT,'recall-traces'),'occupied');
   const expected=await readProjectContext(f.cwd,{query:'Continue review'});
-  assert.equal((await start(f,'Continue review')).systemPrompt,`BASE\n\n${expected}`);
+  assert.equal((await start(f,'Continue review')).systemPrompt,`BASE\n\n${expected}\n\n${MAINTENANCE_GUIDANCE}`);
   assert.ok(f.notices.some(row=>row.level==='warning'&&/diagnostics were not saved \([A-Z_]+\)/.test(row.message)));
   assert.equal(await fs.readFile(path.join(f.cwd,MEMORY_ROOT,'recall-traces'),'utf8'),'occupied');
+});
+
+test('ordinary default-page repair is not a preference, while explicit defaults remain facts', () => {
+  assert.deepEqual(memoryRequest('修复默认页面白屏'), {});
+  assert.equal(memoryRequest('默认使用 pnpm').content, '默认使用 pnpm');
+  assert.equal(memoryRequest('我偏好使用 pnpm').content, '我偏好使用 pnpm');
+});
+
+test('actual memory and source edits during trace publication suppress old context and remove the owned trace', async t => {
+  for (const change of ['memory', 'source']) await t.test(change, async t => {
+    const f = await linkedFixture(t);
+    let enter, release;
+    const entered = new Promise(resolve => { enter = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    t.after(() => release());
+    const rename = fs.rename;
+    t.mock.method(fs, 'rename', async (from, to) => {
+      await rename(from, to);
+      if (to.startsWith(path.join(f.cwd, MEMORY_ROOT, 'recall-traces'))) { enter(); await gate; }
+    });
+    const pending = start(f, 'Prepare release');
+    await entered;
+    const entry = change === 'memory' ? f.memory : f.document;
+    await writeEntry(f.cwd, normalize({ ...entry, content: 'Changed actual authoritative body.' }, entry));
+    release();
+    assert.equal((await pending).systemPrompt, `BASE\n\n${MAINTENANCE_GUIDANCE}`);
+    assert.deepEqual(await fs.readdir(path.join(f.cwd, MEMORY_ROOT, 'recall-traces')), []);
+  });
+});
+
+test('a reliable failed message cancels in-flight preparation; settlement and error hooks never write', async t => {
+  const f = await heldPreparation(t);
+  const pending = start(f, 'Remember: do not publish this failed turn.');
+  await f.ready;
+  await f.handlers.message_end({ message: { role: 'assistant', stopReason: 'error' } }, f.context());
+  f.release();
+  assert.equal(await pending, undefined);
+  const writes = t.mock.method(fs, 'writeFile');
+  const opens = t.mock.method(fs, 'open');
+  await settle(f);
+  await f.handlers.agent_end({ messages: [{ role: 'assistant', stopReason: 'error' }] }, f.context());
+  assert.equal(writes.mock.callCount(), 0);
+  assert.equal(opens.mock.callCount(), 0);
+  assert.deepEqual((await f.memories()).map(row => row.content), ['Keep review evidence.']);
+});
+
+test('ordinary user tasks receive semantic guidance without creating memory, indexes or traces', async t => {
+  const f = await fixture(t);
+  const prepared = await start(f, 'What is the current project structure?');
+  assert.equal(prepared.systemPrompt, `BASE\n\n${MAINTENANCE_GUIDANCE}`);
+  await settle(f);
+  await assert.rejects(fs.stat(path.join(f.cwd, ROOT)), { code: 'ENOENT' });
 });

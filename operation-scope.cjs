@@ -2,7 +2,7 @@
 const {ROOT,SECTIONS,sectionRoot,indexPath}=require('./core.cjs');
 const {operationError}=require('./operation-errors.cjs');
 class OperationScope {
- constructor(workspacePath,signal,cache=false){this.workspacePath=workspacePath;this.signal=signal;this.cache=cache;this.files=new Map();this.scans=new Map();this.closed=false;}
+ constructor(workspacePath,signal,cache=false,origin='external'){this.workspacePath=workspacePath;this.signal=signal;this.cache=cache;this.origin=origin;this.files=new Map();this.scans=new Map();this.closed=false;this.mainMemoryChanged=false;}
  check(workspacePath){
   if(this.closed||this.signal?.aborted)throw operationError('CANCELLED');
   if(workspacePath!==undefined){if(this.workspacePath===undefined)this.workspacePath=workspacePath;else if(this.workspacePath!==workspacePath)throw operationError('WORKSPACE_CHANGED');}

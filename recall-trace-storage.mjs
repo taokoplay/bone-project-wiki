@@ -11,6 +11,7 @@ const { TRACE_ROOT, TRACE_MAX_BYTES, TRACE_LIMIT, TRACE_SCAN_LIMIT, TRACE_FILENA
   makeRecallTrace, validateRecallTrace, traceFilename, compareRecallTraces } = traces;
 const queues = new Map();
 const failure = code => new Error(code);
+const publications = new WeakMap();
 
 function checkpoint({ signal, isCurrent }) {
   signal?.throwIfAborted();
@@ -129,7 +130,9 @@ async function store(cwd, trace, options) {
       if (item.name !== target && (!item.trace || !retained.has(item.name))) await removeOwned(cwd, pinned, item, step);
     }
     if (!retained.has(target)) await removeOwned(cwd, pinned, owned, step);
+    if (options.validateReferences && !await step(() => options.validateReferences())) throw failure('STALE_RECALL_REFERENCES');
     checkpoint(options);
+    publications.set(trace, { cwd, pinned, owned });
     completed = true;
     return trace;
   } catch (error) { originalError = error; throw error; }
@@ -157,4 +160,12 @@ export async function writeRecallTrace(cwd, explanation, options = {}) {
   const pending = previous.catch(() => {}).then(() => { checkpoint(options); return store(cwd, trace, options); });
   queues.set(cwd, pending);
   try { return await pending; } finally { if (queues.get(cwd) === pending) queues.delete(cwd); }
+}
+
+/** Remove only the inode/version exclusively created by this writer. */
+export async function discardRecallTrace(cwd, trace) {
+  const publication = publications.get(trace);
+  if (!publication || publication.cwd !== cwd) return;
+  await removeOwned(cwd, publication.pinned, publication.owned, operation => operation());
+  publications.delete(trace);
 }

@@ -2,6 +2,12 @@
 
 适用于 PI-Desktop 的本地优先（Local-first）项目知识库与资产管理插件。包含用户私有的通用项目知识库、Agent 自动协作记忆层、HTML 原型沙箱以及全格式媒体与文档资产管理。
 
+The optional [DeepSeek Harness adapter](adapters/dsh/README.md) provides a separate prebuilt Cordis bundle that mounts the original two-tab knowledge interface and automatic saving in native React Slots. A compact version badge beside the title shows only the current client's plugin version: the knowledge version in PI, or the adapter version in DSH. Trusted session routing and provider-backed filesystem operations retain schema-version-1 sharing with PI. See the [adapter contract](docs/dsh-adapter.md) and [memory trigger audit](docs/memory-trigger-audit.md) for validated behavior and host limitations.
+
+Knowledge 0.4.0 / DSH adapter 0.2.0 adds [current-Agent memory maintenance](docs/memory-maintenance.md). The admitted Agent uses its current model to consolidate stable preferences, corrections, lessons and decisions through existing tools. The plugin generates `.bone-project-wiki/memory/MEMORY.md` as a topic-routing index and exposes a read-only main-file preview. Literal keyword matches are no longer written automatically at settlement; no separate model task or historical scan is added.
+
+Knowledge 0.4.1 / DSH adapter 0.2.1 enforces quality admission for Agent memory writes through `maintainMemory`: assess durable future value, evidence and novelty; synthesize a Chinese conceptual title and Chinese fact/summary. Low-value, temporary and duplicate outcomes are skipped before library I/O. Memory titles remain independent of source titles. The host validates structure and negative decisions; semantic quality remains current-model self-assessment. Manual panel editing and existing records remain compatible.
+
 ---
 
 ## 核心特性
@@ -15,7 +21,7 @@
   - **多媒体**：图片（`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`）、音频（`.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`）与视频（`.mp4`, `.webm`, `.mov`），内嵌原生播放与大图预览。
 - **External file synchronization**: activating the panel checks external changes in the background without replacing an active click target or clearing the current selection. Editing and unfinished memory-summary input remain intact. Use the tree refresh button for an explicit reload.
 - **扁平化矢量图标**：全套采用精致单色 1px 细线矢量 SVG 图标，自动适配亮色与暗色模式。
-- **Agent 协作记忆层**：在轮次结算后保存用户明确表达的具体偏好与事实；需要结合上文的记忆请求由 Agent 提炼后通过工具保存，下一轮以有篇幅限制的摘要与全文路径提供参考。
+- **Current-Agent collaboration memory**: the current session model identifies stable, user-explicit or verified increments after completing the task, reads existing themes, and saves minimal revision-checked updates. A generated main index routes to actual records and sources; conflicts, deletion, large rewrites and uncertain/sensitive inferences require confirmation.
 - **First-stage performance improvements (included in 0.3.4)**: search verifies linked sources in one request, avoids duplicate body reads and does not generate media or HTML previews. XLSX workbooks reuse a bounded numeric formatter pool while preserving displayed values and read limits. Actual sources remain authoritative and facts are not cached across requests. See the [performance measurements and limits](docs/performance-optimizations.md).
 - **Save and latest-search performance (0.3.4)**: autosave keeps the active editor and applies a full refreshed snapshot without rebuilding the panel. Save and refresh reuse verified work within one operation; final conflict checks and write readback remain fresh. New search input cancels obsolete panel searches while queued writes retain their order. Partial refresh failures retain the saved revision and allow retry. See the [save and search contract](docs/operation-stage-two-contract.md) for compatibility and limits.
 - **Per-project requests (0.3.6)**: different projects have independent queues and operation scopes. Sessions in the same project keep FIFO writes, queued callers retain their own invocation identity, and search cancellation stays within a project. This requires the matching host session-workspace correction; an older host can still return foreground project metadata. Plugin-level personal preferences retain their shared storage and serialized revision checks. No data migration is needed.
@@ -44,11 +50,11 @@ Markdown rendering runs fully offline and follows the host theme. Source HTML is
 
 ## 记忆如何生效
 
-- **具体事实**：例如“请记住：本项目布局统一采用 PinLayout”，可在本轮结束后自动保存到当前项目的记忆目录。
-- **结合上文**：例如“记录到记忆中”“把刚才的开发规范记住”，会提示 Agent 从当前对话提炼具体内容、保留来源，并通过 `project_wiki` 保存。工具确认成功前不能声称已记录；缺少上文或工具时需说明未保存。
-- **避免空记忆**：查询句、单独的记录指令、密码与密钥等内容不会自动当成事实保存。旧的空指令记录不会继续进入对话摘要，但原文件不会被自动删除。
-- **可追溯且不截断规则**：短记忆完整呈现；超出单条或总预算时仅提供全文读取入口，不输出被截断的规则、例外或读取条件。
-- **范围与限制**：记忆属于当前项目，作为参考数据使用。自动捕获使用本地规则，不会自动理解所有自然语言或把全部助手回复作为已确认事实保存；超过长度限制的显式请求交给 Agent 提炼，避免截断事实。
+- **Semantic maintenance**: use the current Agent and current conversation model to identify stable preferences, corrections, lessons and decision context. No durable increment means no memory/index tool activity or empty initialization.
+- **Read before consolidating**: snapshot, use the returned workspacePath, read `memoryIndex`, then actual related records and source documents. Update the same theme with expectedRevision, topics and unchanged scopes instead of creating duplicate paraphrases.
+- **Complete rules and evidence**: keep full rules in knowledge documents and use `remember` for their summary/readWhen link. Only a confirmed tool result and `linked:true` establish complete persistence and association.
+- **Main memory file**: `.bone-project-wiki/memory/MEMORY.md` is generated after mutations, contains bounded topic routes and no copied fact bodies, and is excluded from recall records. The root MEMORY.md is untouched. Unowned or manually edited files are preserved with an explicit conflict.
+- **Boundaries**: questions, temporary tasks, assistant guesses, secrets and private absolute paths are not memory. Conflicts, deletion, large rewrites and uncertain/sensitive contents require confirmation. This is model-directed consolidation, not independent fact verification.
 - **按任务选择**：自动读取与手动上下文共用确认状态、路径范围、相关性和时间排序；较早的相关规则不再受“最新 8 条”限制。泛指“继续开发”时仍可读取近期已确认记忆。
 - **候选隔离**：记忆草稿保留在面板，确认前不进入自动或手动上下文。编辑记忆时可展开“适用范围与优先级”，勾选内容已确认；取消确认后停止用于后续任务。
 - **范围与核心规则**：范围留空表示当前项目，填写项目相对路径可限定到模块；任务须明确涉及匹配路径才会使用。核心规则在其适用范围内保留有限预算。
@@ -61,7 +67,7 @@ Markdown rendering runs fully offline and follows the host theme. Source HTML is
 
 “最近准备记录”只表示扩展已生成过自动记忆上下文，不能证明模型收到、读取或遵守。每项目保留最近 10 条，单条不超过 20 KiB；仅保存哈希、修订、计数与允许的原因代码，不保存原始查询、标题、正文或路径。手动预览和查看记录不会新增诊断；诊断保存失败会提示并保留正常上下文。遗忘或从文件树删除记忆共用清理流程，删除前后核对相关诊断；自动写入在落盘后复核引用是否仍存在。清理失败不会报告完全遗忘。
 
-本版的记忆改造包含阶段 A。替代、合并、恢复和语义检索仍未实现；旧版记录继续可读，查看总览不会批量改写或自动确认资料。安装或更新请使用插件市场中已公开的版本。
+Version 0.4.0 adds current-Agent topic consolidation through ordinary revision-checked tools and a generated main index. Dedicated replacement/merge/recovery tools and semantic retrieval are not implemented. Existing records remain readable; viewing the overview does not rewrite or confirm them. Local candidates and public marketplace releases are separate delivery states.
 
 ## 重要规则如何关联记忆
 
@@ -95,7 +101,7 @@ Agent 保存记忆或关联文档时，可传 `scopePaths`（最多 16 个项目
 │   │   └── 产品原型.png       # 真实图片与多媒体资产
 │   └── 财务资料/              # 用户自定义分类目录
 │       └── 预算报表.xlsx      # 办公文档与表格附件
-└── memory/                   # Agent 自动捕获的项目协作记忆
+└── memory/                   # Current-Agent collaboration memory and generated MEMORY.md routes
     ├── index.json
     └── recall-traces/        # 自动上下文准备诊断，按上限保留
 ```

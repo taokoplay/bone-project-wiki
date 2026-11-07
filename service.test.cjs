@@ -172,7 +172,10 @@ test('extension restores only bounded current project context without accumulati
   assert.match(first.systemPrompt,/Check current branch/);
   // A turn-start injection is an index, not a body dump: no per-record hashes,
   // bounded size, and the tool guidance only appears once.
-  assert.ok(first.systemPrompt.length - 'BASE'.length <= 1500, `injected ${first.systemPrompt.length - 'BASE'.length} chars`);
+  const { MAINTENANCE_GUIDANCE } = require('./memory-maintenance.cjs');
+  const recalled = first.systemPrompt.replace(MAINTENANCE_GUIDANCE, '');
+  assert.ok(recalled.length - 'BASE'.length <= 1500, `recalled ${recalled.length - 'BASE'.length} chars`);
+  assert.equal(first.systemPrompt.split('<bone_project_wiki_maintenance>').length - 1, 1);
   assert.doesNotMatch(first.systemPrompt,/\b[a-f0-9]{64}\b/);
   assert.match(first.systemPrompt,/## Memory index \(1 active of 1 records\)/);
   assert.equal(await readProjectContext(path.join(f.root,'nonexistent')),null);
@@ -180,21 +183,23 @@ test('extension restores only bounded current project context without accumulati
   await fs.symlink(path.join(f.root,'private-memory'),path.join(f.root,ROOT,'memory'));
   await assert.rejects(readProjectContext(f.root),/UNSAFE_CONTEXT_DIRECTORY/);
 });
-test('agent settled automatically remembers explicit user preferences and skips secrets',async t=>{
+test('current Agent maintenance persists through tools and settlement never blindly stores user text',async t=>{
   const f=await fixture(t); await f.request('init');
-  const handlers={};
-  const {default:extension}=await import('./extension.mjs');
+  const handlers={}; const {default:extension}=await import('./extension.mjs');
   extension({on:(name,handler)=>{handlers[name]=handler;}});
   const ctx={cwd:f.root,ui:{notify:()=>{throw new Error('unexpected warning');}}};
-  await handlers.before_agent_start({systemPrompt:'BASE',prompt:'Please remember that I prefer concise answers.'},ctx);
-  await handlers.agent_settled({type:'agent_settled'},ctx);
-  await handlers.before_agent_start({systemPrompt:'BASE',prompt:'Please remember that my password is secret-123.'},ctx);
-  await handlers.agent_settled({type:'agent_settled'},ctx);
-  const snapshot=await f.request('snapshot');
-  const memories=snapshot.sections.memory.entries;
+  const prepared=await handlers.before_agent_start({systemPrompt:'BASE',prompt:'Please remember that I prefer concise answers.'},ctx);
+  assert.match(prepared.systemPrompt,/memoryIndex/);
+  await handlers.agent_settled?.({type:'agent_settled'},ctx);
+  assert.equal((await f.request('snapshot')).sections.memory.entries.length,0);
+  const saved=await f.request('save',{kind:'memory',category:'memory',status:'confirmed',title:'Response style',content:'Prefer concise answers.',topics:['Collaboration'],source:'Current user preference'});
+  assert.equal(saved.mainMemory.persisted,true);
+  const secret=await handlers.before_agent_start({systemPrompt:'BASE',prompt:'Please remember that my password is secret-123.'},ctx);
+  assert.match(secret.systemPrompt,/never retain secrets/);
+  await handlers.agent_settled?.({type:'agent_settled'},ctx);
+  const memories=(await f.request('snapshot')).sections.memory.entries;
   assert.equal(memories.length,1);
-  assert.equal(memories[0].source,'automatic-agent-memory');
-  assert.match((await f.request('read',{id:memories[0].id,section:'memory'})).content,/prefer concise/);
+  assert.match((await f.request('read',{id:memories[0].id,section:'memory'})).content,/Prefer concise/);
 });
 test('plugin lifecycle registers the public tool and panel dispatch uses the same service',async t=>{
   const f=await fixture(t);const tools=new Map();const commands=new Map();
@@ -318,7 +323,7 @@ test('the record index reuses unchanged records and re-reads only what changed',
   await f.request('init');
   await f.request('save',{title:'Rule',category:'memory',kind:'memory',status:'confirmed',content:'verify before delivery'});
   const target=await f.request('save',{title:'Handoff',category:'development',kind:'handoff',content:'Branch: feat/x'});
-  const recordReads=()=>f.reads.filter(p=>!p.endsWith('/index.json')&&p.endsWith('.md'));
+  const recordReads=()=>f.reads.filter(p=>!p.endsWith('/index.json')&&!p.endsWith('/MEMORY.md')&&p.endsWith('.md'));
   f.reads.length=0;
   const warm=await f.request('snapshot');
   assert.equal(warm.entries.length,2);
@@ -331,14 +336,14 @@ test('the record index reuses unchanged records and re-reads only what changed',
   assert.deepEqual(recordReads(),[target.path]);
   f.reads.length=0;
   assert.match((await f.request('read',{id:target.id})).content,/feat\/y/);
-  assert.equal(f.reads.filter(p=>p.endsWith('.md')).length,1);
+  assert.equal(recordReads().length,1);
 });
 test('the context brief reads only the records it can use',async t=>{
   const f=await fixture(t); f.service.racyWindowMs=0;
   await f.request('init');
   for(let index=0;index<10;index+=1) await f.request('save',{title:`Business ${index}`,category:'business',content:`business body ${index}`});
   await f.request('save',{title:'Rule',category:'memory',kind:'memory',status:'confirmed',content:'verify before delivery'});
-  const categories=()=>f.reads.filter(p=>p.startsWith(`${ROOT}/`)&&!p.endsWith('index.json')).map(p=>p.split('/')[1]);
+  const categories=()=>f.reads.filter(p=>p.startsWith(`${ROOT}/`)&&!p.endsWith('index.json')&&!p.endsWith('/MEMORY.md')).map(p=>p.split('/')[1]);
   f.reads.length=0;
   const brief=await f.request('context');
   assert.match(brief.text,/verify before delivery/);
@@ -500,29 +505,20 @@ test('recognizes and handles Word, WPS, PDF, audio and video files properly', as
   assert.equal(readDoc.files.length, 1);
 });
 
-test('captures automatic memory directly from before_agent_start prompt in real host environment without pi.session', async t => {
-  const f = await fixture(t);
-  await f.request('init');
+test('current-Agent memory tools work without pi.session and populate main routes before later recall', async t => {
+  const f = await fixture(t); await f.request('init');
   const handlers = {};
   const { default: extension, readProjectContext } = await import('./extension.mjs');
-  // 真实宿主环境：pi 对象没有 session 属性
   extension({ on: (name, handler) => { handlers[name] = handler; } });
-
-  // 1. 用户提出要求：before_agent_start 触发
   const prompt = '请记住：后续统一采用 TailwindCSS 进行前端样式开发';
-  await handlers.before_agent_start({ type: 'before_agent_start', prompt, systemPrompt: 'Base system prompt' }, { cwd: f.root });
-
-  // 2. 轮次结算：agent_settled 触发
-  await handlers.agent_settled({ type: 'agent_settled' }, { cwd: f.root });
-
-  // 3. 验证记忆被持久化落盘
-  const snap = await f.request('snapshot');
-  const memories = snap.sections.memory.entries;
-  assert.equal(memories.length, 1);
-  assert.equal(memories[0].source, 'automatic-agent-memory');
-  const read = await f.request('read', { id: memories[0].id, section: 'memory' });
-  assert.match(read.content, /TailwindCSS/);
-  // 4. 下一次会话启动时，验证已被自动注入进上下文
-  const context = await readProjectContext(f.root);
-  assert.match(context, /TailwindCSS/);
+  const prepared = await handlers.before_agent_start({ type: 'before_agent_start', prompt, systemPrompt: 'Base system prompt' }, { cwd: f.root });
+  assert.match(prepared.systemPrompt, /current session model/);
+  assert.equal((await f.request('memoryIndex')).count, 0);
+  const saved = await f.request('save', { kind:'memory', category:'memory', status:'confirmed', title:'Frontend styling',
+    content:'Use TailwindCSS for frontend styling.', topics:['Development'], source:'Current user decision' });
+  await handlers.agent_settled?.({ type: 'agent_settled' }, { cwd: f.root });
+  const memories = (await f.request('snapshot')).sections.memory.entries;
+  assert.equal(memories.length, 1); assert.equal(memories[0].id, saved.id);
+  assert.match((await f.request('memoryIndex')).content, /Frontend styling/);
+  assert.match(await readProjectContext(f.root), /TailwindCSS/);
 });

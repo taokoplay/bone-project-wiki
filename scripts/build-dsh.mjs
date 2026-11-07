@@ -1,0 +1,24 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { originalPanelPlugin } from './dsh-original-panel.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const adapter = path.join(root, 'adapters/dsh');
+const outputIndex = process.argv.indexOf('--out');
+const output = path.resolve(outputIndex >= 0 ? process.argv[outputIndex + 1] : path.join(root, 'dist/dsh-project-wiki'));
+const require = createRequire(import.meta.url);
+const esbuild = process.env.BONE_ESBUILD_PATH ? await import(pathToFileURL(process.env.BONE_ESBUILD_PATH)) : require('esbuild');
+await fs.mkdir(path.join(output, 'lib'), { recursive: true });
+const options = { absWorkingDir: root, bundle: true, sourcemap: false, legalComments: 'inline', logLevel: 'info', target: 'node24', external: ['@deepseek-ai/*'] };
+await esbuild.build({ ...options, entryPoints: [path.join(adapter, 'index.mjs')], platform: 'node', format: 'esm', outfile: path.join(output, 'lib/index.js'), banner: { js: "import {createRequire as __wikiCreateRequire} from 'node:module';const require=__wikiCreateRequire(import.meta.url);" } });
+await esbuild.build({ ...options, entryPoints: [path.join(adapter, 'remote-contract.mjs')], platform: 'neutral', format: 'esm', outfile: path.join(output, 'lib/remote-contract.js') });
+const client = await esbuild.build({ absWorkingDir: root, bundle: true, entryPoints: [path.join(adapter, 'client-entry.mjs')], platform: 'browser', format: 'cjs', write: false, target: 'es2022', legalComments: 'inline', plugins: [await originalPanelPlugin(esbuild, root)], external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'] });
+const forbidden = /require\(["'](?!react["']|react\/jsx-runtime["']|react-dom["']|react-dom\/client["'])/;
+if (forbidden.test(client.outputFiles[0].text)) throw new Error('Unexpected external Client module');
+await fs.writeFile(path.join(output, 'lib/client.js'), `window.__ModuleLoader__.load({id:'@bone/dsh-project-wiki',factory(require){const module={exports:{}};const exports=module.exports;\n${client.outputFiles[0].text}\nreturn module.exports;}});\n`);
+for (const file of ['package.json', 'cordis.patch.yml', 'icon.svg', 'README.md']) await fs.copyFile(path.join(adapter, file), path.join(output, file));
+await fs.cp(path.join(adapter, 'locale'), path.join(output, 'locale'), { recursive: true });
+await fs.copyFile(path.join(root, 'THIRD_PARTY_LICENSES.md'), path.join(output, 'THIRD_PARTY_LICENSES.md'));
+console.log(`DSH bundle built: ${output}`);

@@ -141,7 +141,8 @@ async function traceFiles(api, workspacePath) {
 async function loadTrace(api, workspacePath, file) {
   const info = await hostCall(api, workspacePath, () => api.fs.stat(file.name));
   if (!integer(info?.size, TRACE_MAX_BYTES)) return { warning: 'trace_oversize' };
-  if (!Number.isFinite(info.mtimeMs)) return { warning: 'trace_invalid' };
+  const versioned = typeof info.version === 'string' && info.version.length > 0;
+  if (!versioned && !Number.isFinite(info.mtimeMs)) return { warning: 'trace_invalid' };
   let raw;
   if (typeof api.fs.readRange === 'function') {
     const range = await hostCall(api, workspacePath, () => api.fs.readRange(file.name, 0, TRACE_MAX_BYTES + 1));
@@ -152,7 +153,8 @@ async function loadTrace(api, workspacePath, file) {
   } else raw = await hostCall(api, workspacePath, () => api.fs.readText(file.name));
   if (typeof raw !== 'string' || Buffer.byteLength(raw) > TRACE_MAX_BYTES) return { warning: 'trace_oversize' };
   const after = await hostCall(api, workspacePath, () => api.fs.stat(file.name));
-  if (info.size !== after?.size || info.mtimeMs !== after?.mtimeMs || Buffer.byteLength(raw) !== info.size) return { warning: 'trace_invalid' };
+  if (info.size !== after?.size || (versioned ? info.version !== after?.version : info.mtimeMs !== after?.mtimeMs)
+    || Buffer.byteLength(raw) !== info.size) return { warning: 'trace_invalid' };
   let trace;
   try { trace = JSON.parse(raw); } catch { return { warning: 'trace_invalid' }; }
   return validateRecallTrace(trace) && traceFilename(trace) === file.filename ? { trace } : { warning: 'trace_invalid' };

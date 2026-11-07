@@ -13,7 +13,7 @@ const factAvailable = entry => readable(entry) && entry.status === 'confirmed' &
 const changed = (entry, decision) => entry.revision !== decision.revision || (entry.source?.revision || '') !== (decision.sourceRevision || '');
 
 /** Read-only memory pane. The caller owns workspace routing and navigation. */
-export function createMemoryOverview(t, { load, onOpenMemory, onOpenSource, onNew, isCurrent = () => true }) {
+export function createMemoryOverview(t, { load, onOpenMemory, onOpenSource, onNew, mainIndex = false, isCurrent = () => true }) {
   const text = (key, values = {}) => t(key).replace(/\{(\w+)\}/g, (match, name) => String(values[name] ?? match));
   const element = node('section', undefined, 'memory-overview');
   element.setAttribute('aria-label', t('memoryOverviewTitle'));
@@ -48,6 +48,28 @@ export function createMemoryOverview(t, { load, onOpenMemory, onOpenSource, onNe
   actions.append(refreshButton, newButton);
   heading.append(identity, actions);
   const stats = node('dl', undefined, 'mo-stats');
+  const mainMemory = node('details', undefined, 'mo-main-memory');
+  mainMemory.hidden = !mainIndex;
+  mainMemory.append(node('summary', t('mainMemoryTitle')), node('p', t('mainMemoryHelp'), 'mo-hint'));
+  const mainStatus = node('p', '', 'mo-hint');
+  const mainContent = node('pre', '', 'mo-main-content');
+  mainContent.setAttribute('aria-label', t('mainMemoryTitle'));
+  mainMemory.append(mainStatus, mainContent);
+  let mainGeneration = 0;
+  mainMemory.addEventListener('toggle', async () => {
+    if (!mainMemory.open || !active()) return;
+    const generation = ++mainGeneration, view = refreshGeneration;
+    mainStatus.textContent = t('loading'); mainContent.textContent = '';
+    try {
+      const result = await load('memoryIndex', {});
+      if (!active() || generation !== mainGeneration || view !== refreshGeneration || !mainMemory.open) return;
+      if (typeof result?.content !== 'string') throw new Error('MAIN_MEMORY_UNAVAILABLE');
+      mainContent.textContent = result.content.replace(/^<!--[^\n]+-->\n/, '');
+      mainStatus.textContent = t(result.error ? 'mainMemoryConflict' : result.persisted ? 'mainMemorySynced' : 'mainMemoryPending');
+    } catch {
+      if (active() && generation === mainGeneration && view === refreshGeneration) mainStatus.textContent = t('mainMemoryError');
+    }
+  });
 
   const collection = node('section', undefined, 'mo-collection');
   collection.setAttribute('aria-label', t('memoryOverviewRecords'));
@@ -104,7 +126,7 @@ export function createMemoryOverview(t, { load, onOpenMemory, onOpenSource, onNe
   const preparationsTitle = node('summary', t('memoryOverviewPreparationsTitle'));
   const preparationsBody = node('div', undefined, 'mo-preparations-body');
   preparations.append(preparationsTitle, node('p', t('memoryOverviewPreparationsHelp'), 'mo-hint'), preparationsBody);
-  element.append(heading, stats, collection, preview, preparations);
+  element.append(heading, stats, mainMemory, collection, preview, preparations);
 
   function metadata(entry) {
     const list = node('dl', undefined, 'mo-metadata');
@@ -311,6 +333,7 @@ export function createMemoryOverview(t, { load, onOpenMemory, onOpenSource, onNe
 
   async function refresh() {
     const generation = ++refreshGeneration;
+    mainGeneration++; mainMemory.open = false; mainStatus.textContent = ''; mainContent.textContent = '';
     const hadPreview = previewState !== 'idle';
     overview = null; traces = null; overviewState = 'loading'; traceState = 'loading';
     invalidatePreview(hadPreview ? 'refreshed' : 'idle');

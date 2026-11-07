@@ -9,7 +9,8 @@ test('panel save plus full snapshot reuses verified bodies and writes one change
  assert.equal(result.snapshot.sections.memory.entries.find(x=>x.documentRef.recordId===doc.recordId).documentLink.state,'stale');
  assert.ok([...f.bodies.entries()].every(([name,count])=>!name.includes('/knowledge/')||count<=(name===doc.path?3:1)));
  assert.equal(f.writes.filter(name=>name.endsWith('/index.json')).length,1);
- assert.ok([...f.bodies.values()].reduce((a,b)=>a+b,0)<=28);
+ assert.ok([...f.bodies.entries()].filter(([name])=>!name.endsWith('/MEMORY.md')).reduce((sum,[,count])=>sum+count,0)<=28);
+ assert.equal(result.mainMemory.persisted,true);
 });
 
 test('unchanged stable-identity verification still reads bodies but does not rewrite its index',async t=>{

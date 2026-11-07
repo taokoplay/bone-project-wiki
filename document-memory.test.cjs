@@ -45,7 +45,8 @@ test('user path: remember a rule, follow its document, rename and move it, then 
   assert.equal(document.recordId, stable);
   document = await f.request('move', { id: stable, section: 'knowledge', targetCategory: '售后规范', expectedRevision: document.revision });
   const memory = await f.request('read', { id: saved.memory.id, section: 'memory' });
-  assert.equal(memory.title, '售后退款规则');
+  assert.equal(memory.title, rule.title);
+  assert.equal(memory.documentLink.document.title, '售后退款规则');
   assert.equal(memory.documentLink.state, 'current');
   assert.equal(memory.documentLink.document.path, document.path);
   assert.equal(memory.documentLink.document.revision, document.revision);

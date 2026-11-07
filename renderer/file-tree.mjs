@@ -42,9 +42,9 @@ export function createFileTree({ state, target, entries, categories, allEntries,
       folder.addEventListener('contextmenu', event => {
         event.preventDefault();
         showContextMenu(event.clientX, event.clientY, [
-          { icon: '🔍', label: t('revealInFinder'), action: () => perform(() => reveal(`.bone-project-wiki/knowledge/${category}`)) },
+          { icon: '🔍', label: t('revealInFinder'), disabled: state.snapshot?.hostCapabilities?.reveal === false, action: () => perform(() => reveal(`.bone-project-wiki/knowledge/${category}`)) },
           { separator: true },
-          { icon: '🗑️', label: t('deleteCategory'), danger: true, action: () => {
+          { icon: '🗑️', label: t('deleteCategory'), disabled: state.snapshot?.hostCapabilities?.directoryDelete === false, danger: true, action: () => {
             if (!window.confirm(t('deleteCategoryConfirm'))) return;
             perform(async epoch => { await deleteCategory(category, epoch); onCategoryRemoved(category); await refresh(epoch); message(t('deletedCategory')); });
           } },
@@ -93,7 +93,7 @@ export function createFileTree({ state, target, entries, categories, allEntries,
         }) });
         items.push({ icon: '📁', label: t('moveTo'), children });
       }
-      items.push({ icon: '🔍', label: t('revealInFinder'), action: act(latest => reveal(latest.path)) }, { separator: true },
+      items.push({ icon: '🔍', label: t('revealInFinder'), disabled: state.snapshot?.hostCapabilities?.reveal === false, action: act(latest => reveal(latest.path)) }, { separator: true },
         { icon: '🗑️', label: t('deleteDoc'), danger: true, action: () => {
           if (!window.confirm(t('deleteConfirm'))) return;
           act(async (latest, epoch) => { await remove(latest, epoch); onRemoved(latest); await refresh(epoch); message(t('deletedDoc')); })();

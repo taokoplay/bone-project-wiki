@@ -40,7 +40,7 @@ async function searchRecords(service,input) {
    if(!source)continue;
    entry=projectDocumentMemory(entry,source.documents,source.unreadable);
   }
-  const title=`${entry.title} ${entry.tags.join(' ')} ${entry.topics.join(' ')}`.toLowerCase(),body=entry.content.toLowerCase();
+  const title=`${entry.title} ${entry.documentLink?.document?.title || ''} ${entry.tags.join(' ')} ${entry.topics.join(' ')}`.toLowerCase(),body=entry.content.toLowerCase();
   const score=terms.reduce((sum,term)=>sum+(title.includes(term)?5:0)+(body.includes(term)?1:0),0),at=Math.max(0,body.indexOf(terms[0]||''));
   results.push({...summarize(entry),excerpt:entry.content.slice(Math.max(0,at-60),at+220),score});
  }

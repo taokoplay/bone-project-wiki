@@ -6,6 +6,8 @@
 // drawn by the OS, ignore these tokens and show the platform highlight, so the
 // panel never uses one.
 let openSurface = null;
+let closeContextMenu = null;
+const eventDocument = () => document.outsideEvents || document;
 
 const CHEVRON = 'M3.5 6l4.5 4.5L12.5 6';
 
@@ -40,14 +42,15 @@ const GAP = 6;
 
 function place(surface, trigger, align) {
   const rect = trigger.getBoundingClientRect();
+  const origin = document.viewportOrigin?.() || { left: 0, top: 0 };
   surface.hidden = false;
   surface.style.visibility = 'hidden';
   const width = surface.offsetWidth;
   const height = surface.offsetHeight;
-  let left = align === 'end' ? rect.right - width : rect.left;
+  let left = align === 'end' ? rect.right - origin.left - width : rect.left - origin.left;
   left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, window.innerWidth - width - MARGIN));
-  let top = rect.bottom + GAP;
-  if (top + height > window.innerHeight - MARGIN) top = Math.max(MARGIN, rect.top - GAP - height);
+  let top = rect.bottom - origin.top + GAP;
+  if (top + height > window.innerHeight - MARGIN) top = Math.max(MARGIN, rect.top - origin.top - GAP - height);
   surface.style.left = `${left}px`;
   surface.style.top = `${top}px`;
   surface.style.minWidth = `${Math.min(rect.width, window.innerWidth - MARGIN * 2)}px`;
@@ -60,18 +63,19 @@ function closeSurface(restore = true) {
   openSurface = null;
   current.surface.remove();
   current.trigger.setAttribute('aria-expanded', 'false');
-  document.removeEventListener('pointerdown', current.onOutside, true);
-  document.removeEventListener('keydown', current.onGlobalKey, true);
+  eventDocument().removeEventListener('pointerdown', current.onOutside, true);
+  eventDocument().removeEventListener('keydown', current.onGlobalKey, true);
   window.removeEventListener('resize', current.onViewport, true);
   window.removeEventListener('scroll', current.onViewport, true);
   if (restore) current.trigger.focus();
 }
 
 /** Close any open select or menu; the shell calls this before it re-renders. */
-export function closeAnyControl() { closeSurface(false); }
+export function closeAnyControl() { closeSurface(false); closeContextMenu?.(); }
 
 function openSurfaceFor(config) {
   closeSurface(false);
+  closeContextMenu?.();
   const surface = document.createElement('div');
   surface.className = `popover ${config.className}`;
   surface.setAttribute('role', config.role);
@@ -81,11 +85,11 @@ function openSurfaceFor(config) {
   config.build(surface);
   place(surface, config.trigger, config.align);
   config.trigger.setAttribute('aria-expanded', 'true');
-  const onOutside = event => { if (!surface.contains(event.target) && !config.trigger.contains(event.target)) closeSurface(false); };
+  const onOutside = event => { const path = event.composedPath?.() || []; if (!path.includes(surface) && !path.includes(config.trigger) && !surface.contains(event.target) && !config.trigger.contains(event.target)) closeSurface(false); };
   const onGlobalKey = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeSurface(true); } };
   const onViewport = () => closeSurface(false);
-  document.addEventListener('pointerdown', onOutside, true);
-  document.addEventListener('keydown', onGlobalKey, true);
+  eventDocument().addEventListener('pointerdown', onOutside, true);
+  eventDocument().addEventListener('keydown', onGlobalKey, true);
   window.addEventListener('resize', onViewport, true);
   window.addEventListener('scroll', onViewport, true);
   openSurface = { surface, trigger: config.trigger, onOutside, onGlobalKey, onViewport };
@@ -301,15 +305,18 @@ export function createMenu({ label, items, disabled = false, align = 'end' }) {
 
 export function showContextMenu(x, y, items) {
   closeAnyControl();
+  const origin = document.viewportOrigin?.() || { left: 0, top: 0 };
+  x -= origin.left; y -= origin.top;
   const openPopovers = [];
   function closeAll() {
     while (openPopovers.length) openPopovers.pop().remove();
-    document.removeEventListener('pointerdown', onOutside, true);
-    document.removeEventListener('contextmenu', onOutside, true);
-    document.removeEventListener('keydown', onKey, true);
+    if (closeContextMenu === closeAll) closeContextMenu = null;
+    eventDocument().removeEventListener('pointerdown', onOutside, true);
+    eventDocument().removeEventListener('contextmenu', onOutside, true);
+    eventDocument().removeEventListener('keydown', onKey, true);
   }
   function onOutside(event) {
-    if (!openPopovers.some(p => p.contains(event.target))) closeAll();
+    if (!openPopovers.some(p => (event.composedPath?.() || []).includes(p) || p.contains(event.target))) closeAll();
   }
   function onKey(event) {
     if (event.key === 'Escape') closeAll();
@@ -330,6 +337,7 @@ export function showContextMenu(x, y, items) {
       btn.type = 'button';
       btn.className = 'popover-item';
       btn.setAttribute('role', 'menuitem');
+      if (item.disabled) btn.disabled = true;
       if (item.danger) btn.classList.add('danger');
       if (item.icon) {
         const iconSpan = document.createElement('span');
@@ -353,7 +361,7 @@ export function showContextMenu(x, y, items) {
           activeSubmenu = sub;
           openPopovers.push(sub);
           document.body.append(sub);
-          positionMenu(sub, rect.right + 2, rect.top - 4);
+          positionMenu(sub, rect.right - origin.left + 2, rect.top - origin.top - 4);
         };
         btn.addEventListener('mouseenter', openSub);
         btn.addEventListener('click', event => {
@@ -388,9 +396,8 @@ export function showContextMenu(x, y, items) {
   openPopovers.push(rootMenu);
   document.body.append(rootMenu);
   positionMenu(rootMenu, x, y);
-  setTimeout(() => {
-    document.addEventListener('pointerdown', onOutside, true);
-    document.addEventListener('contextmenu', onOutside, true);
-    document.addEventListener('keydown', onKey, true);
-  }, 0);
+  closeContextMenu = closeAll;
+  eventDocument().addEventListener('pointerdown', onOutside, true);
+  eventDocument().addEventListener('contextmenu', onOutside, true);
+  eventDocument().addEventListener('keydown', onKey, true);
 }

@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { WikiService } = require('./service.cjs');
 const { ROOT, encode, contextIndex } = require('./core.cjs');
+const { MAINTENANCE_GUIDANCE } = require('./memory-maintenance.cjs');
+const recallOnly = prompt => prompt.replace(`\n\n${MAINTENANCE_GUIDANCE}`, '');
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(process.env.PI_SCRATCH_DIR || os.tmpdir(), 'wiki-retrieval-'));
@@ -48,7 +50,7 @@ test('user path: an older relevant rule survives newer unrelated records in auto
     assert.match(text, /Refunds cannot exceed the amount paid/);
     assert.doesNotMatch(text, /Export image variant/);
   }
-  assert.ok(automatic.length <= 1205);
+  assert.ok(recallOnly(automatic).length <= 1205);
 });
 
 test('draft candidates stay readable in the library but are excluded until explicitly confirmed', async t => {
@@ -277,7 +279,7 @@ test('automatic preparation persists privacy-bounded explanation and forgetting 
   const history=await f.request('memoryTraces');assert.equal(history.traces.length,1);
   const trace=history.traces[0];
   assert.equal(trace.mode,'automatic');
-  assert.equal(trace.contextHash,require('./core.cjs').hash(automatic.slice('BASE\n\n'.length)));
+  assert.equal(trace.contextHash,require('./core.cjs').hash(recallOnly(automatic).slice('BASE\n\n'.length)));
   assert.doesNotMatch(JSON.stringify(history),/confidential-note-428|Refunds require an audit receipt|Retrieval test|user prompt/);
   assert.ok(trace.decisions.every(row=>!('id' in row)&&!('title' in row)&&!('content' in row)));
   await f.request('forget',{id:saved.id,expectedRevision:saved.revision});
@@ -289,7 +291,7 @@ test('incremental context uses warmed metadata without loading memory bodies', a
   const saved=await f.request('save',memory('Incremental rule','Keep the full rule in its owned record.'));
   await f.request('snapshot');
   const read=f.api.fs.readText, bodies=[];
-  f.api.fs.readText=async name=>{if(name.endsWith('.md')) bodies.push(name);return read(name);};
+  f.api.fs.readText=async name=>{if(name.endsWith('.md')&&!name.endsWith('/MEMORY.md')) bodies.push(name);return read(name);};
   const result=await f.request('context',{since:'2020-01-01T00:00:00.000Z'});
   assert.ok(result.changed.some(row=>row.id===saved.id));
   assert.deepEqual(bodies,[]);
@@ -304,7 +306,7 @@ test('automatic preview matches extension preparation for draft, stale and long 
   await f.request('save',{...linked.document,content:'Updated refund evidence needs an invoice.',expectedRevision:linked.document.revision});
   const query='Implement refund validation';
   const preview=await f.request('context',{query,explain:true,memoryMode:'automatic'});
-  assert.equal(await f.start(query),`BASE\n\n${preview.text}`);
+  assert.equal(recallOnly(await f.start(query)),`BASE\n\n${preview.text}`);
   assert.equal((await f.request('memoryTraces')).traces[0].contextHash,preview.explanation.contextHash);
   assert.ok(preview.explanation.decisions.some(row=>row.reasons.includes('draft')));
   assert.ok(preview.explanation.decisions.some(row=>row.reasons.includes('source_stale')));
@@ -316,7 +318,7 @@ test('the public tool exposes read-only overview, traces and explicit explanatio
   const previous=global.pi;
   global.pi={commands:{register:async()=>{},unregister:async()=>{}},agent:{registerTool:async value=>{registered=value;},unregisterTool:async()=>{}}};
   try {await main.onLoad();await main.onUnload();} finally {global.pi=previous;}
-  for(const action of ['memoryOverview','memoryTraces','context']) {
+  for(const action of ['memoryOverview','memoryIndex','memoryTraces','context']) {
     assert.ok(main.schema.properties.action.enum.includes(action));
     assert.ok(registered.planSafeActions.includes(action));
   }
@@ -342,7 +344,7 @@ test('automatic preview preserves native eligibility before projecting unusable 
     else await f.request('save',{...linked.document,content:'Refund evidence now needs an invoice.',expectedRevision:linked.document.revision});
     const query='Implement refund audit';
     const preview=await f.request('context',{query,memoryMode:'automatic',explain:true});
-    assert.equal(await f.start(query),`BASE\n\n${preview.text}`);
+    assert.equal(recallOnly(await f.start(query)),`BASE\n\n${preview.text}`);
     assert.equal(preview.explanation.decisions.find(row=>row.id===linked.memory.id).selected,false);
     assert.ok(!preview.text.includes(linked.document.recordId));
   });

@@ -56,6 +56,7 @@ class DocumentMemories {
   async remember(input) {
     const summary = text(input.summary, 'summary', 800).trim();
     const readWhen = text(input.readWhen, 'readWhen', 240).trim();
+    if (input.memoryTitle !== undefined && !text(input.memoryTitle, 'memoryTitle', 200).trim()) throw new Error('INVALID_MEMORY_TITLE');
     if (!summary || !usableMemory({ content: summary }) || !readWhen || !usableMemory({ content: readWhen }) || /[\x00-\x1f\x7f]/.test(readWhen)) throw new Error('INVALID_MEMORY_SUMMARY');
     if (input.status !== 'confirmed' || (input.kind && input.kind !== 'document')) throw new Error('CONFIRMED_DOCUMENT_REQUIRED');
     const memoryMetadata = normalizeMemoryMetadata(input);
@@ -76,7 +77,8 @@ class DocumentMemories {
         workspacePath: input.workspacePath, section: 'memory', kind: 'memory', category: 'memory',
         ...(old ? { id: old.id, expectedRevision: old.revision } : {}),
         ...memoryMetadata,
-        title: memoryTitle(document.title, summary), status: 'confirmed', content: summary, source: document.source,
+        title: memoryTitle(input.memoryTitle || old?.title || document.title, summary), status: 'confirmed', content: summary, source: document.source,
+        topics: input.topics === undefined ? old?.topics || document.topics : document.topics,
         documentRef: { recordId: document.recordId, contentHash: documentContentHash(document), readWhen },
       });
       const projected = await this.resolve(memory, input.workspacePath);

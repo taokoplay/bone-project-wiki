@@ -32,10 +32,10 @@ test('search verifies every actual body once per request and keeps linked memory
  await warm(f);
  const rows=await f.request('search',{query:'Unique summary'});
  assert.equal(rows.length,10);assert.ok(rows.every(x=>x.kind==='memory'&&x.documentLink.state==='current'));
- assert.equal([...f.bodies.values()].reduce((a,b)=>a+b,0),30);
+ assert.equal([...f.bodies.entries()].filter(([name])=>!name.endsWith('/MEMORY.md')).reduce((sum,[,count])=>sum+count,0),30);
  assert.ok([...f.bodies.values()].every(count=>count===1));
  f.reset();await f.request('search',{section:'memory',query:'Unique summary'});
- assert.equal([...f.bodies.values()].reduce((a,b)=>a+b,0),30);
+ assert.equal([...f.bodies.entries()].filter(([name])=>!name.endsWith('/MEMORY.md')).reduce((sum,[,count])=>sum+count,0),30);
  assert.ok([...f.bodies.values()].every(count=>count===1));
 });
 

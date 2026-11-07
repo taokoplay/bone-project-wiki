@@ -107,3 +107,7 @@
 @media (prefers-reduced-motion: reduce) {
   .memory-overview *, .memory-overview *::before, .memory-overview *::after { animation: none !important; transition: none !important; scroll-behavior: auto; }
 }
+.mo-main-memory { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-xs, 8px); }
+.mo-main-memory > summary { cursor: pointer; font-weight: var(--font-weight-medium, 500); }
+.mo-main-memory[open] > :not(summary) { margin-top: 12px; }
+.mo-main-content { max-height: 28rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-sm, 12px)/var(--leading-relaxed, 1.5) var(--font-mono, monospace); }

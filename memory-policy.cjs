@@ -1,7 +1,7 @@
 'use strict';
 
 const MEMORY_CONTENT_LIMIT = 800;
-const EXPLICIT_MEMORY = /(?:以后(?:请|都|不要|统一|按照)|后续(?:请|都|统一|按照)|我(?:偏好|喜欢|不喜欢|习惯|倾向于|的(?:要求|偏好)是)|默认(?:请|采用|使用|用)?|(?:项目|设计|代码|接口|开发|命名)(?:规范|约定|要求)|统一采用|统一使用|技术栈采用|\bi prefer\b|\bi like\b|\bi don't like\b|\balways\b|\bnever\b|\bfrom now on\b|\bby default\b)/i;
+const EXPLICIT_MEMORY = /(?:以后(?:请|都|不要|统一|按照)|后续(?:请|都|统一|按照)|我(?:偏好|喜欢|不喜欢|习惯|倾向于|的(?:要求|偏好)是)|默认(?:请\s*)?(?:采用|使用|用)|(?:项目|设计|代码|接口|开发|命名)(?:规范|约定|要求)|统一采用|统一使用|技术栈采用|\bi prefer\b|\bi like\b|\bi don't like\b|\balways\b|\bnever\b|\bfrom now on\b|\bby default\b)/i;
 const MEMORY_COMMAND = /(?:记住(?:这个|一下)?|记一下|备忘|(?:整理|记录|存|写入|添加|沉淀|保存|记)(?:一下)?(?:入|到|为)?(?:项目|长期)?记忆(?:中|里)?|remember(?: that| this)?|keep in mind|note that|(?:save|record)(?:\s+(?:this|that|it|the above))?\s+(?:to|in|as)\s+(?:project\s+)?memory|(?:save|record)\s+(?:the\s+)?(?:previous|preceding|above)\s+(?:result|answer|rules?))/i;
 const MEMORY_PREFIX = new RegExp(`^(?:please\\s+|请\\s*|帮我\\s*)?(?:${MEMORY_COMMAND.source})[\\s:：,，。;；!！-]*`, 'i');
 const CONTEXT_SUFFIX = new RegExp(`^(?:请|帮我|麻烦)?\\s*(?:把|将)[\\s\\S]*(?:${MEMORY_COMMAND.source})[\\s。！!]*$`, 'i');

@@ -1,6 +1,6 @@
 # 任务记忆与召回解释
 
-状态：任务选择和候选隔离自 0.2.0 提供；阶段 A 的只读总览、实际呈现解释和受限准备诊断在 0.3.0 本地验收后合并到 0.3.1。不包括阶段 B/C 的替代、合并、恢复或语义提炼。
+This document covers local task selection, candidate isolation, overview explanations and bounded diagnostics introduced through 0.3.1. Version 0.4.0 adds [current-Agent semantic maintenance and a generated main file](memory-maintenance.md) through existing tools; retrieval itself remains local keyword selection. Dedicated replacement/merge/recovery tools and semantic retrieval are not provided. The separate trusted maintenance workflow is excluded from recalled-fact budgets and trace context hashes.
 
 ## 所有权与兼容性
 

@@ -12,11 +12,18 @@ class WikiRequests {
  }
  get operation(){return this.context.getStore();}
  check(workspacePath){if(this.service.disposed)throw operationError('PLUGIN_UNLOADED');this.operation?.check(workspacePath);}
- async scoped(workspacePath,signal,cache,work){
+ async scoped(workspacePath,signal,cache,work,origin='external'){
   if(this.operation)throw operationError('OVERLAPPING_REQUEST');
-  const scope=new OperationScope(workspacePath,signal,cache);
+  const scope=new OperationScope(workspacePath,signal,cache,origin);
   return this.context.run(scope,async()=>{
-   try{this.check();const result=await work();this.check();return result;}finally{scope.close();}
+   try{
+    this.check();const result=await work();this.check();
+    if(!scope.mainMemoryChanged)return result;
+    const mainMemory=await this.service.mainMemory.synchronize(scope.workspacePath);this.check();
+    if(result&&typeof result==='object')return {...result,mainMemory};
+    if(!mainMemory.persisted)throw operationError(mainMemory.error);
+    return result;
+   }finally{scope.close();}
   });
  }
  async inProject(work){
@@ -24,12 +31,12 @@ class WikiRequests {
   const project=this.projects.get(workspace.path);
   try{return await work(project,workspace.path);}finally{this.projects.trim();}
  }
- request(input,signal){
+ request(input,signal,origin='external'){
   const search=input?.action==='search';
   if(search&&signal?.aborted)return Promise.reject(operationError('CANCELLED'));
   return this.inProject((project,path)=>{
    const queue=['preferencesGet','preferencesSave'].includes(input?.action)?this.settingsQueue:project.queue;
-   return queue.enqueue(active=>this.scoped(path,active,false,()=>this.service.dispatch(input)),{cancelable:search,signal:search?signal:undefined});
+   return queue.enqueue(active=>this.scoped(path,active,false,()=>this.service.dispatch(input),origin),{cancelable:search,signal:search?signal:undefined});
   });
  }
  save(input){

@@ -12,6 +12,8 @@ const { WikiRequests } = require('./request-runtime.cjs');
 const { WorkspaceIO } = require('./workspace-io.cjs');
 const { RecordIndex } = require('./record-index.cjs');
 const { isInterrupted, notFound } = require('./operation-errors.cjs');
+const { MainMemoryIndex, MAIN_MEMORY_PATH, isMainMemory } = require('./memory-main.cjs');
+const { maintainMemory, requiresMemoryAssessment } = require('./memory-admission.cjs');
 const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const IGNORED_NAMES = new Set(['.DS_Store', 'index.json', 'project.json', '.gitkeep']);
 const isSystemFile = name => !name || IGNORED_NAMES.has(name) || name.startsWith('._') || name.startsWith('.');
@@ -23,12 +25,13 @@ const WORD_EXTS = new Set(['docx', 'doc', 'dotx', 'dot']);
 const WPS_EXTS = new Set(['wps', 'wpt', 'et', 'ett', 'dps', 'dpt']);
 const LIST_PAGE = 1000;
 const RACY_WINDOW_MS = 2000;
-const MEMORY_CAPABILITIES = Object.freeze({schemaVersion:1,overview:true,explain:true,recallTraces:true,modes:Object.freeze(['automatic','manual'])});
+const MEMORY_CAPABILITIES = Object.freeze({schemaVersion:1,overview:true,explain:true,recallTraces:true,mainIndex:true,maintenance:'current-agent',modes:Object.freeze(['automatic','manual'])});
 const REQUEST_CAPABILITIES = Object.freeze({schemaVersion:1,latestSearch:true,saveSnapshot:true});
+const VERSION_INFO = Object.freeze({ knowledge: require('./manifest.json').version, client: 'PI-Desktop' });
 const META_FIELDS = ['schemaVersion','id','recordId','documentRef','documentLink','scopePaths','importance','title','category','kind','status','tags','topics','source','createdAt','updatedAt','path','revision','section'];
 const publicMeta = source => META_FIELDS.reduce((meta, key) => { if (source[key] !== undefined) meta[key] = source[key]; return meta; }, {});
 class WikiService {
-  constructor(pi) { this.pi = pi; this.disposed = false; this.requests = new WikiRequests(this); this.io = new WorkspaceIO(this); this.index = new RecordIndex(this); this.racyWindowMs = RACY_WINDOW_MS; this.listPage = LIST_PAGE; this.documentMemories = new DocumentMemories(this); this.htmlPreviews = new HtmlPreviews(this); this.memoryViews = new MemoryViews(this); }
+  constructor(pi) { this.pi = pi; this.disposed = false; this.requests = new WikiRequests(this); this.io = new WorkspaceIO(this); this.index = new RecordIndex(this); this.racyWindowMs = RACY_WINDOW_MS; this.listPage = LIST_PAGE; this.documentMemories = new DocumentMemories(this); this.htmlPreviews = new HtmlPreviews(this); this.memoryViews = new MemoryViews(this); this.mainMemory = new MainMemoryIndex(this); }
   dispose() { this.disposed = true; this.requests.close(); }
   async workspace(expected) {
     this.requests.check();
@@ -89,7 +92,7 @@ class WikiService {
       if (rootFiles.length) {
         categories.add('general');
         for (const item of rootFiles) {
-          files.push({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, category: 'general' });
+          files.push({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, version: item.version, category: 'general' });
         }
       }
     } else directories = [{ name: section, path: sectionRoot(section) }];
@@ -102,7 +105,7 @@ class WikiService {
       if (section === 'knowledge') categories.add(directoryEntry.name);
       for (const item of listing) {
         if (item.isDirectory || isSystemFile(item.name)) continue;
-        files.push({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, category: directoryEntry.name });
+        files.push({ path: item.path, size: item.size, mtimeMs: item.mtimeMs, version: item.version, category: directoryEntry.name });
       }
     }
     await this.workspace(workspacePath);
@@ -130,6 +133,7 @@ class WikiService {
       const isMd = /\.md$/i.test(fileName);
       if (isMd) {
         const raw = await this.readFile(file.path, workspacePath);
+        if (file.path === MAIN_MEMORY_PATH && isMainMemory(raw)) continue;
         try {
           const entry = decode(raw, file.path);
           const row = { ...publicMeta(entry), revision: hash(raw), size: Buffer.byteLength(raw), mtimeMs: file.mtimeMs };
@@ -162,7 +166,7 @@ class WikiService {
           size: file.size,
           mtimeMs: file.mtimeMs,
           section: 'knowledge',
-          revision: `${file.size}-${file.mtimeMs}`
+          revision: typeof file.version === 'string' ? hash(file.version) : `${file.size}-${file.mtimeMs}`
         };
         rows.push(row);
         entries.push(publicMeta(row));
@@ -205,7 +209,7 @@ class WikiService {
     if (raw !== null && JSON.parse(raw).schemaVersion !== 1) throw new Error('UNSUPPORTED_PROJECT_VERSION');
     if (raw === null) {
       const emptySections = { knowledge: { categories: [], entries: [], corrupted: [] }, memory: { entries: [], corrupted: [] }, development: { entries: [], corrupted: [] } };
-      return { workspacePath: workspace.path, projectName: workspace.name, initialized: false, entries: [], corrupted: [], sections: emptySections, memoryCapabilities:MEMORY_CAPABILITIES, requestCapabilities:REQUEST_CAPABILITIES };
+      return { workspacePath: workspace.path, projectName: workspace.name, initialized: false, entries: [], corrupted: [], sections: emptySections, memoryCapabilities:MEMORY_CAPABILITIES, requestCapabilities:REQUEST_CAPABILITIES, versionInfo:VERSION_INFO };
     }
     const scanned = await this.scanAll(workspace.path);
     const memories = await this.documentMemories.projectRows(scanned.memory.entries, scanned.knowledge.rows, workspace.path);
@@ -214,7 +218,7 @@ class WikiService {
       memory: { entries: memories.map(summarize), corrupted: scanned.memory.corrupted },
       development: { entries: scanned.development.entries.map(summarize), corrupted: scanned.development.corrupted },
     };
-    return { workspacePath: workspace.path, projectName: workspace.name, initialized: true, entries: [...sections.knowledge.entries, ...sections.memory.entries, ...sections.development.entries], corrupted: [...sections.knowledge.corrupted, ...sections.memory.corrupted, ...sections.development.corrupted], sections, memoryCapabilities:MEMORY_CAPABILITIES, requestCapabilities:REQUEST_CAPABILITIES };
+    return { workspacePath: workspace.path, projectName: workspace.name, initialized: true, entries: [...sections.knowledge.entries, ...sections.memory.entries, ...sections.development.entries], corrupted: [...sections.knowledge.corrupted, ...sections.memory.corrupted, ...sections.development.corrupted], sections, memoryCapabilities:MEMORY_CAPABILITIES, requestCapabilities:REQUEST_CAPABILITIES, versionInfo:VERSION_INFO };
   }
   async initialized(workspacePath) {
     const raw = await this.exists(`${ROOT}/project.json`, workspacePath);
@@ -222,6 +226,7 @@ class WikiService {
     if (JSON.parse(raw).schemaVersion !== 1) throw new Error('UNSUPPORTED_PROJECT_VERSION');
   }
   async init(workspacePath) {
+    if (this.requests.operation) this.requests.operation.mainMemoryChanged = true;
     const workspace = await this.workspace(workspacePath);
     if (await this.exists(`${ROOT}/project.json`, workspacePath) === null) {
       const intro = `# ${workspace.name}\n\nKnowledge is a general project information space. Agent memory is a separate automatic layer.\n\nKnowledge categories are created as needed by the Agent or the user.\n\n- memory/\n`;
@@ -345,7 +350,7 @@ class WikiService {
     const raw = encode(updated);
     await this.writeVerified(newPath, raw, input.workspacePath);
     await this.rememberRecord(input.workspacePath, newPath, raw);
-    try { await this.pi.fs.remove(oldPath); }
+    try { await this.io.remove(oldPath, input.workspacePath); }
     catch {
       const archivedOld = { ...entry, status: 'archived', updatedAt: new Date().toISOString() };
       await this.writeVerified(oldPath, encode(archivedOld), input.workspacePath);
@@ -360,7 +365,7 @@ class WikiService {
     if (entry.kind === 'memory') return {...await forgetMemory(this,{...input,expectedRevision:input.expectedRevision || entry.revision}),id:entry.id};
     await this.workspace(input.workspacePath);
     try {
-      await this.pi.fs.remove(entry.path);
+      await this.io.remove(entry.path, input.workspacePath);
     } catch {
       const updated = { ...entry, status: 'archived', updatedAt: new Date().toISOString() };
       await this.writeVerified(entry.path, encode(updated), input.workspacePath);
@@ -402,7 +407,7 @@ class WikiService {
     for (const item of listing) {
       if (item.isDirectory) continue;
       try {
-        await this.pi.fs.remove(item.path);
+        await this.io.remove(item.path, input.workspacePath);
       } catch {
         try {
           const raw = await this.readFile(item.path, input.workspacePath);
@@ -434,18 +439,25 @@ class WikiService {
     if (input.action === 'snapshot') return this.snapshot();
     if (typeof input.workspacePath !== 'string') throw new Error('WORKSPACE_REQUIRED');
     await this.workspace(input.workspacePath);
+    if (this.requests.operation?.origin === 'agent') {
+      let needsAssessment = requiresMemoryAssessment(input);
+      if (input.action === 'save' && !needsAssessment && (input.id || input.recordId)) needsAssessment = (await this.read(input)).kind === 'memory';
+      if (needsAssessment) throw new Error('MEMORY_ASSESSMENT_REQUIRED');
+    }
     switch (input.action) {
       case 'init': return this.init(input.workspacePath);
       case 'read': return this.read(input);
       case 'save': return this.save(input);
       case 'remember': return this.documentMemories.remember(input);
+      case 'maintainMemory': return maintainMemory(this, input);
       case 'import': return this.importFiles(input);
       case 'search': return this.search(input);
       case 'context': return this.context(input);
       case 'memoryOverview': return this.memoryViews.overview(input);
+      case 'memoryIndex': return this.mainMemory.read(input.workspacePath);
       case 'memoryTraces': return readRecallTraces(this.pi,input.workspacePath);
       case 'export': return this.exportHtml(input);
-      case 'reindex': { const sections = {}; for (const section of SECTIONS) { const scan = await this.scan(section, input.workspacePath, { reindex:true }); sections[section] = { records:scan.entries.length, corrupted:scan.corrupted.length }; } return { sections }; }
+      case 'reindex': { const sections = {}; for (const section of SECTIONS) { const scan = await this.scan(section, input.workspacePath, { reindex:true }); sections[section] = { records:scan.entries.length, corrupted:scan.corrupted.length }; } if (this.requests.operation) this.requests.operation.mainMemoryChanged = true; return { sections }; }
       case 'preferencesGet': return this.preferencesGet();
       case 'preferencesSave': { const current = await this.preferencesGet(); if (current.revision !== input.expectedRevision) throw new Error('REVISION_CONFLICT'); const content = text(input.content, 'preferences', 10000); await this.workspace(input.workspacePath); await this.pi.plugin.setSettings({ personalPreferences:content }); return { content, revision:hash(content) }; }
       case 'forget': return forgetMemory(this,input);
@@ -459,6 +471,7 @@ class WikiService {
     }
   }
   request(input,signal) { return this.requests.request(input,signal); }
+  requestFromAgent(input,signal) { return this.requests.request(input,signal,'agent'); }
   requestLatestSearch(input) { return this.requests.search(input); }
   cancelLatestSearch(input) { return this.requests.cancel(input); }
   saveAndSnapshot(input) { return this.requests.save(input); }

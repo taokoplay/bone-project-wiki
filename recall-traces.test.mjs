@@ -507,3 +507,16 @@ test('selected records omitted by the automatic presentation budget still persis
   assert.ok(trace.decisions.some(row=>row.selected&&row.presentation==='omitted'&&row.reasons.includes('budget_limit')));
   assert.deepEqual((await readRecallTraces(f.api,f.root)).traces,[trace]);
 });
+
+test('opaque provider versions verify trace bytes without fabricated timestamps and reject version changes', async t => {
+  const f = await fixture(t);
+  const trace = await writeRecallTrace(f.root, explanation(), options);
+  const stat = f.api.fs.stat, read = f.api.fs.readText;
+  let version = 'opaque:first';
+  f.api.fs.stat = async name => ({ size: (await stat(name)).size, version });
+  assert.deepEqual(await readRecallTraces(f.api, f.root), { schemaVersion: 1, traces: [trace], warnings: [] });
+  f.api.fs.readText = async name => { const raw = await read(name); version = 'opaque:changed'; return raw; };
+  assert.deepEqual((await readRecallTraces(f.api, f.root)).warnings, ['trace_invalid']);
+  version = '';
+  assert.deepEqual((await readRecallTraces(f.api, f.root)).warnings, ['trace_invalid']);
+});
